@@ -192,10 +192,10 @@ export function WaferCard({ wafer, feedback, onFeedback, showReason, t, language
   const main = clusters.filter((cluster) => cluster.hit).sort((a, b) => b.zoneRatio - a.zoneRatio)[0]
   const detail = clusters.map((cluster, index) => `#${index + 1} ${clusterLabel(cluster, language)}${cluster.hit ? t.hit : ""}`).join("\n")
   return <figure className="cluster-pc-wafer" title={`${wafer.lotWf}\n${wafer.device} · ${wafer.mainSeq} · ${wafer.metSeq}${detail ? `\n${detail}` : ""}`}>
-    {/* map 좌측 상단: 설비 진행시간, device / 우측 상단: wafer 식별값(이전에는 map 하단에 표시). 값이 없으면 "-". */}
+    {/* map 좌측 상단: 설비 진행시간, device / 우측 상단: wafer 식별값(이전에는 map 하단에 표시, met_step은 좌표 파일의 stepid, 없으면 결과의 met_seq). 값이 없으면 "-". */}
     <div className="cluster-pc-wafer-info">
       {[[...(wafer.snapshot ? [[t.resultTime, wafer.snapshot, " : "]] : []), [t.tkout, wafer.tkoutTime, " : "], ["device", wafer.device]],
-        [["main_step", wafer.mainSeq], ["met_step", wafer.metSeq], ["lot_id", `${wafer.rootLotId || ""}${wafer.lotId || ""}`], ["slot", wafer.slot]]].map((items, side) =>
+        [["main_step", wafer.mainSeq], ["met_step", wafer.stepId || wafer.metSeq], ["lot_id", `${wafer.rootLotId || ""}${wafer.lotId || ""}`], ["slot", wafer.slot]]].map((items, side) =>
         <dl key={side}>{items.map(([label, value, separator = ": "]) => <div key={label}><dt>{label}{separator}</dt><dd>{value || "-"}</dd></div>)}</dl>)}
     </div>
     <WaferCanvas xy={wafer.xy} clusters={clusters} showReason={showReason} />

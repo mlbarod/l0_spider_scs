@@ -422,7 +422,7 @@ test("이상 wafer map은 좌표가 없거나 읽지 못한 wafer를 빼고 같�
     const result = await readDefectMapWafers(wafers, { mainSeq: "U%100", metSeq: "200_RANDOM_PC" }, readSource, [root])
     assert.deepEqual(reads, [shared])
     assert.deepEqual(result.map((wafer) => [wafer.lotWf, wafer.tkoutTime, wafer.xy]), [["W2", "2026-11-21 10:00:00", [5, 5]], ["W1", "2026-11-20 10:00:00", [10, -20]]])
-    assert.deepEqual({ ...result[1], xy: undefined }, { lotWf: "W1", device: "D1", mainSeq: "U%100", metSeq: "200", tkoutTime: "2026-11-20 10:00:00", rootLotId: "R1", lotId: "", unitId: "", slot: "", xy: undefined, clusters: [] })
+    assert.deepEqual({ ...result[1], xy: undefined }, { lotWf: "W1", device: "D1", mainSeq: "U%100", metSeq: "200", tkoutTime: "2026-11-20 10:00:00", rootLotId: "R1", lotId: "", unitId: "", stepId: "", slot: "", xy: undefined, clusters: [] })
   } finally {
     await rm(base, { recursive: true, force: true })
   }

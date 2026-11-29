@@ -35,7 +35,7 @@ test("좌표는 lot_wf가 같은 행만 0.1mm 정수로 묶고 숫자가 아닌 
   assert.deepEqual(packPoints(rows, "L1"), [123, -68, 0, 1500])
 })
 
-test("카드 상단 정보는 wafer의 가장 늦은 tkout_time과 root_lot_id·lot_id·unit_id를 쓰고 slot은 lot_wf의 _ 뒤 값이다", () => {
+test("카드 상단 정보는 wafer의 가장 늦은 tkout_time과 root_lot_id·lot_id·unit_id·stepid를 쓰고 slot은 lot_wf의 _ 뒤 값이다", () => {
   assert.equal(formatTkout(new Date("2026-10-01T02:03:04Z")), "2026-10-01 02:03:04")
   assert.equal(formatTkout("2026-10-01T02:03:04.123+09:00"), "2026-10-01 02:03:04")
   assert.equal(formatTkout("2026-10-01 02:03"), "2026-10-01 02:03:00")
@@ -43,12 +43,12 @@ test("카드 상단 정보는 wafer의 가장 늦은 tkout_time과 root_lot_id·
   assert.equal(formatTkout("invalid"), "")
   const rows = [
     { lot_wf: "L1_05", tkout_time: "2026-10-01 02:00:00", root_lot_id: "R1", lot_id: null, unit_id: null },
-    { lot_wf: "L1_05", tkout_time: "2026-10-01 03:00:00", root_lot_id: "R1", lot_id: ".J1", unit_id: "3" },
+    { lot_wf: "L1_05", tkout_time: "2026-10-01 03:00:00", root_lot_id: "R1", lot_id: ".J1", unit_id: "3", stepid: "AB123400" },
     { lot_wf: "L2_06", tkout_time: "2026-10-02 00:00:00", root_lot_id: "R2" },
   ]
-  assert.deepEqual(waferInfo(rows, "L1_05"), { tkoutTime: "2026-10-01 03:00:00", rootLotId: "R1", lotId: ".J1", unitId: "3", slot: "05" })
+  assert.deepEqual(waferInfo(rows, "L1_05"), { tkoutTime: "2026-10-01 03:00:00", rootLotId: "R1", lotId: ".J1", unitId: "3", stepId: "AB123400", slot: "05" })
   assert.equal(waferInfo([], "A_B.1_12").slot, "12")
-  assert.deepEqual(waferInfo([{ lot_wf: "L1" }], "L1"), { tkoutTime: "", rootLotId: "", lotId: "", unitId: "", slot: "" })
+  assert.deepEqual(waferInfo([{ lot_wf: "L1" }], "L1"), { tkoutTime: "", rootLotId: "", lotId: "", unitId: "", stepId: "", slot: "" })
 })
 
 test("catalog은 결과가 있는 가장 최근 폴더를 읽고 파일 경로는 보내지 않는다", async () => {

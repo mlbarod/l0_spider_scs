@@ -318,6 +318,23 @@ export async function locateDefectMapWafers(wafers, { line, mainSeq, metSeq }, {
   }
 }
 
+// 좌표 파일 행을 lot_wf별로 한 번만 나눠 둔다. wafer마다 파일 전체(수십만 행)를 다시 훑지 않게 한다.
+// 같은 파일 버전이면 readPoints가 같은 배열을 돌려주므로 다음 클릭에서도 다시 나누지 않는다.
+const rowsByLotWf = new WeakMap()
+function lotWfRows(source, lotWf) {
+  let index = rowsByLotWf.get(source)
+  if (!index) {
+    index = new Map()
+    for (const row of source) {
+      const key = text(row.lot_wf)
+      if (!index.has(key)) index.set(key, [])
+      index.get(key).push(row)
+    }
+    rowsByLotWf.set(source, index)
+  }
+  return index.get(lotWf) || []
+}
+
 // 좌표 파일을 읽지 못했거나 좌표가 없는 wafer는 빼고 보낸다. 같은 좌표 파일은 한 번만 읽는다.
 export async function readDefectMapWafers(wafers, { mainSeq, metSeq }, readSource = readPoints, roots = DEFECT_CLUSTER_PC_CONFIG.rawRoots) {
   const sources = new Map()
@@ -334,9 +351,10 @@ export async function readDefectMapWafers(wafers, { mainSeq, metSeq }, readSourc
   for (const wafer of wafers) {
     const source = await sources.get(wafer.path)
     if (!source) continue
-    const xy = packPoints(source, wafer.lotWf)
+    const rows = lotWfRows(source, wafer.lotWf)
+    const xy = packPoints(rows, wafer.lotWf)
     if (!xy.length) continue
-    result.push({ lotWf: wafer.lotWf, device: wafer.device, mainSeq, metSeq: metSeqNumber(metSeq), ...waferInfo(source, wafer.lotWf), xy, clusters: [] })
+    result.push({ lotWf: wafer.lotWf, device: wafer.device, mainSeq, metSeq: metSeqNumber(metSeq), ...waferInfo(rows, wafer.lotWf), xy, clusters: [] })
   }
   // 최근 설비 진행시간부터 보여준다.
   return result.sort((a, b) => b.tkoutTime.localeCompare(a.tkoutTime) || a.lotWf.localeCompare(b.lotWf, undefined, { numeric: true }))

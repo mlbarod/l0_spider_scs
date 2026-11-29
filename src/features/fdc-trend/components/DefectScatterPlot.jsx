@@ -102,7 +102,8 @@ export const DefectScatterPlot = memo(function DefectScatterPlot({ series, hidde
           tooltip.children[0].textContent = match.point.eqp_ch || "eqp_ch 없음"
           tooltip.children[1].textContent = `tkout_time: ${formatDefectTime(match.point.tkout_time, true)}`
           tooltip.children[2].textContent = `fab_value: ${match.point.fab_value}`
-          tooltip.children[3].textContent = `lot_wf: ${match.point.lot_wf ?? "—"}`
+          // l0_spider와 같이 lot_id를 {root_lot_id}{lot_id}로 보여준다(예: "ABC123" + ".1").
+          tooltip.children[3].textContent = `lot_id: ${`${match.point.root_lot_id ?? ""}${match.point.lot_id ?? ""}` || "—"}`
           tooltip.children[4].textContent = `step_seq: ${match.point.step_seq ?? "—"}`
           tooltip.children[5].textContent = `ppid: ${match.point.ppid ?? "—"}`
           hoverRef.current = match.point
