@@ -24,6 +24,7 @@ import {
 } from "./server/commonAnomalyData.mjs"
 import { handleHitHistoryRequest } from "./server/hitHistory.mjs"
 import { handleHistoryBoardRequest } from "./server/historyBoard.mjs"
+import { handleVoeRequest } from "./server/voeBoard.mjs"
 import {
   handleCommonalityDataRequest,
   handleCommonalityImageRequest,
@@ -197,6 +198,11 @@ const server = createServer((req, res) => {
     handleHistoryBoardRequest(req, res).catch(() => {
       sendJson(res, 500, { ok: false, error: "Unable to process the board request." })
     })
+    return
+  }
+
+  if (url.pathname === "/api/voe" || url.pathname.startsWith("/api/voe/")) {
+    void handleVoeRequest(req, res, url)
     return
   }
 

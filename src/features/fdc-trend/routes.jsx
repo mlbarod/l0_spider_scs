@@ -11,6 +11,7 @@ import { SpiderFeaturePage } from "./pages/SpiderFeaturePage"
 import { UserManualPage } from "./pages/UserManualPage"
 import { MyEqpRegistrationPage } from "./pages/MyEqpRegistrationPage"
 import { HitHistoryPage } from "./pages/HitHistoryPage"
+import { VoePage } from "@/features/voe/VoePage"
 
 const fdcTrendChildren = [
   {
@@ -45,6 +46,7 @@ const fdcTrendChildren = [
     path: "manual",
     element: <UserManualPage />,
   },
+  { path: "voe", element: <VoePage /> },
   {
     path: "under-construction/defect-spider",
     element: <Navigate to="/defect-spider" replace />,

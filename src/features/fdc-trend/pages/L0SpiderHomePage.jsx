@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
-import { Activity, ArrowRight, BookOpen, CalendarClock, ChartNoAxesCombined, History, Mail, ScanSearch, Users } from "lucide-react"
+import { Activity, ArrowRight, BookOpen, CalendarClock, ChartNoAxesCombined, History, Mail, MessageSquare, ScanSearch, Users } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { Badge } from "@/components/ui/badge"
@@ -45,6 +45,15 @@ const spiderApps = [
     subtitle: "Register MY EQP equipment for each user.",
     category: "Registration",
     href: "/registration",
+    active: true,
+    status: "Live",
+  },
+  {
+    icon: MessageSquare,
+    title: "VOE Board",
+    subtitle: "Request a feature or submit an inquiry.",
+    category: "VOE",
+    href: "/voe",
     active: true,
     status: "Live",
   },

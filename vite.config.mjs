@@ -21,6 +21,7 @@ import {
 } from "./server/commonAnomalyData.mjs"
 import { handleHitHistoryRequest } from "./server/hitHistory.mjs"
 import { handleHistoryBoardRequest } from "./server/historyBoard.mjs"
+import { handleVoeRequest } from "./server/voeBoard.mjs"
 import { handleMailingRegistrationRequest } from "./server/mailingRegistration.mjs"
 import {
   handleCommonalityDataRequest,
@@ -98,6 +99,11 @@ function mappingConfigApi() {
 
         if (url.pathname === "/api/history-board" || url.pathname.startsWith("/api/history-board/")) {
           handleHistoryBoardRequest(req, res)
+          return
+        }
+
+        if (url.pathname === "/api/voe" || url.pathname.startsWith("/api/voe/")) {
+          void handleVoeRequest(req, res, url)
           return
         }
 
