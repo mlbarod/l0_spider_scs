@@ -296,6 +296,14 @@ test("읽기 가능한 credential이 있으면 사용자·이력 API를 제한�
     ["PATCH", `/api/history-board/${"a".repeat(64)}`],
     ["DELETE", `/api/history-board/${"a".repeat(64)}`],
     ["GET", `/api/history-board/${"a".repeat(64)}/image`],
+    ["GET", "/api/voe/identity"],
+    ["GET", "/api/voe"],
+    ["PATCH", "/api/voe/notifications"],
+    ["POST", "/api/voe/questions"],
+    ["GET", "/api/voe/questions/1"],
+    ["PATCH", "/api/voe/questions/1"],
+    ["POST", "/api/voe/questions/1/messages"],
+    ["PATCH", "/api/voe/questions/1/messages/2"],
   ]) {
     assert.equal(blockDisabledDataRequest(
       { method, url: pathname, headers: { host: "localhost" } },
@@ -309,6 +317,8 @@ test("읽기 가능한 credential이 있으면 사용자·이력 API를 제한�
   for (const [method, pathname] of [
     ["DELETE", "/api/mailing-registration"],
     ["GET", "/api/common-commonality-data"],
+    ["DELETE", "/api/voe/questions/1"],
+    ["GET", "/api/voe/unknown"],
   ]) {
     const response = createResponse()
     assert.equal(blockDisabledDataRequest(

@@ -41,6 +41,9 @@ const DB_METHODS = new Map([
 // Saved History Board: list/create, entry detail/status/delete and entry image.
 const HISTORY_BOARD_PATH = /^\/api\/history-board(?:\/[a-f0-9]{64}(?:\/image)?)?$/
 const HISTORY_BOARD_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"])
+// VOE board: identity, list, notifications, question detail/update and replies.
+const VOE_PATH = /^\/api\/voe(?:\/identity|\/notifications|\/questions(?:\/[1-9][0-9]*(?:\/messages(?:\/[1-9][0-9]*)?)?)?)?$/
+const VOE_METHODS = new Set(["GET", "POST", "PATCH"])
 
 export const DATA_CONNECTIONS_ENABLED_ENV = "SCS_DATA_CONNECTIONS_ENABLED"
 export const DASHBOARD_DATA_ENABLED_ENV = "SCS_DASHBOARD_DATA_ENABLED"
@@ -160,6 +163,7 @@ export function blockDisabledDataRequest(
   const isKnownDbRequest = isExactPath && (
     DB_METHODS.get(normalizedPathname)?.has(req.method)
     || (HISTORY_BOARD_PATH.test(normalizedPathname) && HISTORY_BOARD_METHODS.has(req.method))
+    || (VOE_PATH.test(normalizedPathname) && VOE_METHODS.has(req.method))
   )
   const isAllowedDbRequest = (
     dbConnectionsEnabled
