@@ -1,6 +1,6 @@
 # SPIDER User Manual
 
-> Last updated: 2026-11-10
+> Last updated: 2026-11-30
 
 ## Contents
 
@@ -12,7 +12,8 @@
 6. [How to Use Defect SPIDER](#6-how-to-use-defect-spider)
 7. [Saved History Board](#7-saved-history-board)
 8. [MY EQP Registration](#8-my-eqp-registration)
-9. [Troubleshooting](#9-troubleshooting)
+9. [VOE Board](#9-voe-board)
+10. [Troubleshooting](#10-troubleshooting)
 
 ## 1. Getting Started
 
@@ -34,8 +35,8 @@ On the main screen, click `한국어` / `English` / `中文` at the top right. Y
 | Area | What it shows |
 |---|---|
 | `Last algorithm run time` | When the anomaly data was last updated |
-| App cards | Equipment-Level In-SPEC Anomaly Detection, Similarity Anomaly Detection, Saved History Board, MY EQP Registration, User Manual |
-| Connected app card | Defect SPIDER |
+| App cards | Equipment-Level In-SPEC Anomaly Detection, Similarity Anomaly Detection, Saved History Board, MY EQP Registration, VOE Board, User Manual |
+| Connected app card | Defect SPIDER (opens a window to choose `Chamber Anomaly Detection` or `Clustered PC Anomaly Detection`) |
 | `Line Anomaly Dashboard` | Anomaly status by Line, at the bottom of the main screen |
 
 Click a card to open that app. Click `SPIDER Home` or `Back to home` on any app screen to return to the main screen.
@@ -94,7 +95,7 @@ Review anomaly charts by equipment and SKIP them when needed.
 | `Group ch_steps` / `Show All ch_steps` | Groups the charts of the same EQP, or shows them one by one. (Default: grouped) |
 | `Show 3-Day Similarity Chart` | In grouped view, also shows the last 3 days (72 hours) similarity chart on the right. (Default: on) |
 | `Similarity Chart` | Opens a window comparing other equipment in the same data. The current EQP is red. Turn on `Draw Reference Lines` and click twice to mark a reference band. |
-| `Change History` | Shows equipment work history in a table. If there is a `LINK`, it opens the related page. |
+| `Change History` | Shows equipment work history in a table. Click `LINK` to open the related detail page in a new window. |
 | `Save History` | After you check the title and comment in the window and click `Save`, the chart and its image are saved to the [Saved History Board](#7-saved-history-board). |
 
 Chart controls: **drag to zoom**, **double-click to reset**. Red points are anomaly data, grey points are previous data, and the green dashed line marks change points.
@@ -126,11 +127,22 @@ Results appear in `Similarity-Based Anomaly Graphs`, grouped by step_seq.
 
 ## 6. How to Use Defect SPIDER
 
-View anomaly detection results based on defect signals as charts. The data is based on **today's latest anomaly list**.
+View anomaly detection results based on defect signals.
 
 Some labels on this screen are shown in Korean. They are written below with an English explanation.
 
-### 6.1 Searching
+### 6.1 Choosing an app
+
+Click the `Defect SPIDER` card on the main screen. The `Select an anomaly detection app.` window opens.
+
+| App | Type | Content |
+|---|---|---|
+| `Chamber Anomaly Detection` | List type | Defect charts per eqp_ch ([6.2](#62-searching-chamber-anomaly-detection)–[6.4](#64-details)) |
+| `Clustered PC Anomaly Detection` | Map type | Wafer maps detected as clustered ([6.5](#65-clustered-pc-anomaly-detection)) |
+
+### 6.2 Searching (Chamber Anomaly Detection)
+
+The data is based on **today's latest anomaly list**.
 
 1. Select `Step Type`.
    - `Management Step` (default): anomaly results for management steps
@@ -141,16 +153,16 @@ Some labels on this screen are shown in Korean. They are written below with an E
 
 When you change `Step Type`, PRC Group returns to `ALL` and the charts are redrawn with the data of the selected step.
 
-### 6.2 Viewing charts
+### 6.3 Viewing charts
 
-Charts are grouped by PRC Group, with one chart per eqp_ch. The chart title shows `eqp_ch / main_seq / met_seq`.
+Charts are grouped under a `PRC Group` label, with one chart per eqp_ch. The chart title shows `eqp_ch / main_seq / met_seq`.
 
 | Mark | Meaning |
 |---|---|
 | Small, light points | ALL data (colored by STEP) |
 | Large, dark points | Anomaly RAW data (red: NG, teal: others) |
-| Green dashed line | Change point (PM history) |
-| Legend on the right | STEP colors and counts, and the eqp_ch list. **Click an eqp_ch** to hide or show its points. |
+| Green dashed line | Change history |
+| Legend on the right | STEP colors and counts, and the eqp_ch list. **Click a STEP or an eqp_ch** to hide or show its points. |
 
 Chart controls:
 
@@ -158,11 +170,37 @@ Chart controls:
 - **Drag in the opposite direction**: return to the initial range
 - **Double-click** or `범위 초기화` (Reset range): show the full range
 
-### 6.3 Details
+### 6.4 Details
 
-- `이상감지 Wafer List 보기` (View anomaly wafer list): Opens the anomaly wafer list as a table. Drag over cells or click a column header to select, then click `복사` (Copy) or press Ctrl+C to paste into Excel.
-- `PM이력 보기` (View PM history): Opens the PM history of that equipment as a table.
+- `View anomaly wafer maps`: Opens the wafer maps of the red (NG) points in the chart at once. Shown only when the chart has NG points.
+  - Each wafer shows its equipment process time, device and UCC count.
+  - If some wafers cannot be drawn (for example, no coordinate file or a lot_wf mismatch), the bottom of the window shows the count for each reason and the list of those wafers.
 - `Save History`: After you check the title and comment and click `Save`, the chart (initial range) and its image are saved to the [Saved History Board](#7-saved-history-board).
+- `View anomaly Wafer List`: Opens the anomaly wafer list as a table. Drag over cells or click a column header to select, then click `Copy` or press Ctrl+C to paste into Excel.
+- `View change history`: Opens the change history of that equipment as a table. Click `LINK` to open the change detail page in a new window. (Disabled when wono or Line information is missing.)
+
+### 6.5 Clustered PC Anomaly Detection
+
+Check and judge the wafer maps detected as clustered by the daily batch, grouped by equipment (EQPID). The result time is shown at the top of the screen.
+
+1. Select `Line Name`.
+2. Select `SDWT`. The wafer maps appear.
+3. If needed, narrow the range with `PRC_Group`. (Default: `ALL`)
+4. Choose the `Equipment sort order`.
+   - `PRC Group` (default): grouped by PRC Group → EQP → chamber
+   - `Anomalies in 7 days`: equipment with the most anomalies in the past 7 days first
+
+| Mark or button | What it does |
+|---|---|
+| Wafer map | Points are defect positions. The blue circle is the cluster window, and the blue shading is the comparison area (the clustering evidence). |
+| Wafer card | Equipment process time, device, UCC count and the clustering reason |
+| `Hide clustered PC verdict reason` | Hides or shows the cluster circles and comparison areas on that EQP's wafer maps. |
+| `Anomalies in past 7 days` | Click the count to see that chamber's anomaly wafer maps from the past 7 days, newest first. (Latest results excluded) |
+| `Clustered PC` / `Not clustered PC` | Saves the verdict for the wafer. Click the saved button again to cancel the verdict. |
+| `Clustered PC Algorithm Guide` | Explains with figures how Clustered PC Anomaly Detection judges wafers. |
+| `Refresh list` | Reloads the list with the latest results. |
+
+When many wafers are detected, only some are shown with a `Narrow the filters.` notice. Select a `PRC_Group` in that case.
 
 ## 7. Saved History Board
 
@@ -203,7 +241,34 @@ Check the registrations for the selected Line in `Registered MY EQP conditions` 
 - You cannot delete another user's public registration.
 - Registrations cannot be edited. To change one, delete it and register again.
 
-## 9. Troubleshooting
+## 9. VOE Board
+
+Request a feature or submit an inquiry, and exchange replies with the person in charge. Questions, replies and status changes are saved to the L0 Spider DB.
+
+### 9.1 Writing and viewing questions
+
+1. Click `Write a question`.
+2. Select a `Category` (L0 SPIDER, L1 SPIDER, Defect SPIDER, Other).
+3. Enter a title and body. In the body you can use font size, bold, italic, bulleted lists, links and images.
+4. Click `Post question`.
+
+- Click a processing status at the top of the list (`Awaiting reply` / `Reply in progress` / `Answered`) to see only questions with that status. Click `Show all` to go back.
+- Click a title to open the question details and `Replies and follow-up`. Use `Write a reply` to add your findings or a follow-up question.
+- In `Notifications` at the top, check replies and status changes on your questions. `Mark all as read` marks them all as read.
+
+### 9.2 Editing, deleting and permissions
+
+| Action | Who can do it |
+|---|---|
+| `Edit question` | Author, master |
+| `Delete question` | Master, or the author of a question with no replies |
+| `Edit` / `Delete` a reply or comment | Author, master |
+| Change processing status, `Mark as final answer` | Master (marking a final answer sets the status to `Answered`) |
+| `Deleted items` (restore), `Change history` | Master |
+
+Deleted questions, replies and comments are not permanently removed; a master can restore them.
+
+## 10. Troubleshooting
 
 | Message or symptom | What to do |
 |---|---|
@@ -212,6 +277,10 @@ Check the registrations for the selected Line in `Registered MY EQP conditions` 
 | `Reference mapping error` | Click `Retry`. If it continues, contact the contact person. |
 | `Last algorithm run time` shows `Unavailable` | Ask the contact person to check the data update status. |
 | Defect SPIDER shows `오늘(…)의 이상감지 목록 폴더가 없습니다.` (today's anomaly list folder is missing) | Today's data has not been created yet. Check again later. |
+| `Clustered PC result folder was not found.` | Clustered PC results have not been created yet. If it continues, ask the contact person to check the data generation status. |
+| `Clustered PC results were updated. Refresh the list.` | Click `Refresh list`, then enter the verdict again. |
+| Some wafers are missing in `View anomaly wafer maps` | Check the count for each reason (no coordinate file, lot_wf mismatch, no coordinates) at the bottom of the window. |
+| VOE says the text and images are too large | Reduce the image size or split the content into several posts. |
 | `Another knox_id is already registered. Contact the administrator.` | Ask the contact person to change your user registration. |
 | `SKIP` or `Save History` is missing or disabled | The chart is still loading, or it has no data to save. |
 
