@@ -1,5 +1,7 @@
 // 저장값은 l0_spider VOE와 같은 한국어 값을 유지하고, 화면 표시만 영어 원문(i18n 키)으로 바꾼다.
 export const CATEGORIES = ["L0 SPIDER", "L1 SPIDER", "L3 SPIDER", "Defect SPIDER", "기타"]
+// 새로 선택할 수 있는 카테고리. L3 SPIDER는 기존 글 표시용으로만 유지한다.
+export const SELECTABLE_CATEGORIES = CATEGORIES.filter((category) => category !== "L3 SPIDER")
 const CATEGORY_LABELS = { 기타: "Other" }
 export const categoryLabel = (category) => {
   const value = CATEGORIES.includes(category) ? category : "기타"

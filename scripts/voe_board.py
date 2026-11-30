@@ -11,6 +11,8 @@ from create_voe_tables import connect
 
 REMOVED_POST_FIELDS = {'line', 'lineName', 'tags', 'process', 'department', 'type', 'searchText'}
 CATEGORIES = ('L0 SPIDER', 'L1 SPIDER', 'L3 SPIDER', 'Defect SPIDER', '기타')
+# 새 글·카테고리 변경에서 선택 가능한 값. L3 SPIDER는 기존 글 보존용으로만 CATEGORIES에 남긴다.
+SELECTABLE_CATEGORIES = tuple(c for c in CATEGORIES if c != 'L3 SPIDER')
 STATUSES = {'waiting', 'active', 'completed'}
 ACTIONS = {'created': '질문 등록', 'edited': '질문 수정', 'hide': '질문 삭제',
            'restore': '질문 복구', 'status': '상태 변경', 'final': '최종 답변 지정',
@@ -207,7 +209,7 @@ def apply_change(post, action, data, actor, message_id=None):
         else:
             require(operation == 'edit')
             if 'category' in data:
-                require(data['category'] in CATEGORIES)
+                require(data['category'] in SELECTABLE_CATEGORIES or data['category'] == post.get('category'))
                 post['category'] = data['category']
             post['title'] = text(data.get('title'), 255)
             post['content'], plain = body(data.get('bodyHtml'))
@@ -235,7 +237,7 @@ def execute(connection, payload):
             return events(cursor, actor)
         if action == 'create':
             category = data.get('category', '기타')
-            require(category in CATEGORIES)
+            require(category in SELECTABLE_CATEGORIES)
             title = text(data.get('title'), 255)
             html, plain = body(data.get('bodyHtml'))
             cursor.execute("INSERT INTO spider_voe_posts (document,summary,updated_at) VALUES ('{}','{}',UTC_TIMESTAMP(3))")

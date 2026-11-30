@@ -32,7 +32,7 @@ import { useNavigate } from "react-router-dom"
 import DOMPurify from "dompurify"
 import "./voe.css"
 import { qnaRepository } from "@/features/voe/repository"
-import { ACTION_LABELS, CATEGORIES, categoryLabel, filterPosts, MESSAGE_ROLE_LABELS, STATUS } from "@/features/voe/data"
+import { ACTION_LABELS, CATEGORIES, categoryLabel, filterPosts, MESSAGE_ROLE_LABELS, SELECTABLE_CATEGORIES, STATUS } from "@/features/voe/data"
 import { translateText, useLanguage } from "@/i18n"
 
 const RichTextEditor = lazy(() => import("@/features/voe/RichTextEditor").then((module) => ({ default: module.RichTextEditor })))
@@ -59,13 +59,15 @@ function CategoryBadge({ category }) {
   return <Badge variant="outline" aria-label={`${translateText("Category", language)}: ${translateText(label, language)}`}>{label}</Badge>
 }
 
-function CategorySelect({ id, value, onValueChange }) {
+function CategorySelect({ id, value, onValueChange, currentCategory }) {
+  // 기존 글을 수정할 때는 지금 카테고리가 선택지에서 빠졌더라도 그대로 유지할 수 있게 한다.
+  const options = SELECTABLE_CATEGORIES.includes(currentCategory) || !CATEGORIES.includes(currentCategory) ? SELECTABLE_CATEGORIES : [...SELECTABLE_CATEGORIES, currentCategory]
   return (
     <div className="grid gap-1.5 text-[11px] font-semibold text-[#55555a]">
       <label htmlFor={id}>Category</label>
       <Select value={value} onValueChange={onValueChange}>
         <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-        <SelectContent>{CATEGORIES.map((category) => <SelectItem key={category} value={category}>{categoryLabel(category)}</SelectItem>)}</SelectContent>
+        <SelectContent>{options.map((category) => <SelectItem key={category} value={category}>{categoryLabel(category)}</SelectItem>)}</SelectContent>
       </Select>
     </div>
   )
@@ -221,7 +223,7 @@ function EditQuestionDialog({ post, open, onOpenChange, onSave }) {
       <DialogContent className="grid-rows-[auto_minmax(0,1fr)_auto] w-[min(760px,calc(100vw-64px))]">
         <header className="border-b border-[#e0e0e0] px-7 py-5"><DialogTitle className="text-[18px] font-[680]">Edit question</DialogTitle><DialogDescription className="mt-1 text-[11px] text-[#6e6e73]">Changes the question in the DB after checking the current user and author permissions.</DialogDescription></header>
         <form id="qna-edit-form" className="grid gap-4 overflow-y-auto px-7 py-6" onSubmit={submit}>
-          <CategorySelect id="qna-edit-category" value={category} onValueChange={setCategory} />
+          <CategorySelect id="qna-edit-category" value={category} onValueChange={setCategory} currentCategory={post?.category} />
           <label className="grid gap-1.5 text-[11px] font-semibold">Title<Input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
           <div><label className="mb-1.5 block text-[11px] font-semibold">Body</label><Suspense fallback={<div className="grid min-h-[280px] place-items-center rounded-[10px] border border-[#d2d2d7] bg-[#fafafc] text-[11px] text-[#6e6e73]">Preparing the editor…</div>}><RichTextEditor key={post?.questionId} initialContent={initialContent} onChange={(html, text) => { setContent(html); setPlainText(text) }} /></Suspense></div>
         </form>

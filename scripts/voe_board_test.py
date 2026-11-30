@@ -124,7 +124,7 @@ class VoeTests(unittest.TestCase):
             self.assertEqual(json.loads(value)['category'], '기타')
 
     def test_categories_persist_in_document_summary_list_and_detail(self):
-        for category in ['L0 SPIDER', 'L1 SPIDER', 'L3 SPIDER', 'Defect SPIDER', '기타']:
+        for category in ['L0 SPIDER', 'L1 SPIDER', 'Defect SPIDER', '기타']:
             with self.subTest(category=category):
                 post = self.call('create', input={'title': category, 'category': category, 'bodyHtml': '<p>문의</p>'})['post']
                 qid = post['questionId']
@@ -133,6 +133,20 @@ class VoeTests(unittest.TestCase):
                 self.assertEqual(self.call('detail', questionId=qid)['post']['category'], category)
                 for value in self.connection.db.execute('SELECT document, summary FROM spider_voe_posts WHERE question_id=?', (qid,)).fetchone():
                     self.assertEqual(json.loads(value)['category'], category)
+
+    def test_l3_spider_cannot_be_selected_but_existing_posts_keep_it(self):
+        with self.assertRaises(BoardError):
+            self.call('create', input={'title': 'L3', 'category': 'L3 SPIDER', 'bodyHtml': '<p>문의</p>'})
+        qid = self.call('create', input={'title': '기존', 'category': 'L0 SPIDER', 'bodyHtml': '<p>문의</p>'})['post']['questionId']
+        with self.assertRaises(BoardError):
+            self.call('update', questionId=qid, input={'title': '변경', 'category': 'L3 SPIDER', 'bodyHtml': '<p>수정</p>'})
+        document = json.loads(self.connection.db.execute('SELECT document FROM spider_voe_posts WHERE question_id=?', (qid,)).fetchone()[0])
+        document['category'] = 'L3 SPIDER'
+        self.connection.db.execute('UPDATE spider_voe_posts SET document=? WHERE question_id=?', (json.dumps(document, ensure_ascii=False), qid))
+        self.call('update', questionId=qid, input={'operation': 'view'})
+        self.call('update', questionId=qid, input={'title': '수정', 'category': 'L3 SPIDER', 'bodyHtml': '<p>수정</p>'})
+        self.call('reply', OTHER, questionId=qid, input={'bodyHtml': '<p>답변</p>'})
+        self.assertEqual(self.call('detail', questionId=qid)['post']['category'], 'L3 SPIDER')
 
     def test_category_edit_preserved_by_reply_status_and_older_client(self):
         self.call('update', input={'title': '수정', 'category': 'Defect SPIDER', 'bodyHtml': '<p>수정</p>'})
