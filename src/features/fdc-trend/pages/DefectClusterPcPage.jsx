@@ -372,7 +372,7 @@ export function DefectClusterPcPage() {
               <span>{t.eqpSummary(eqp.chambers.length, eqp.count)}</span>
             </div>
             <div className="cluster-pc-chamber-grid" style={{ gridTemplateColumns: `repeat(${eqp.span}, minmax(0, 1fr))` }}>
-              {eqp.chambers.map((chamber) => <div key={chamber.eqpid} role="group" aria-label={`EQPID ${chamber.eqpid}`} className="cluster-pc-chamber" style={{ gridColumn: `span ${chamber.span}` }}>
+              {eqp.chambers.map((chamber) => <div key={chamber.eqpid} role="group" aria-label={`EQPID ${chamber.eqpid}`} className={`cluster-pc-chamber${chamber.wafers.length >= 2 ? " cluster-pc-chamber-warning" : ""}`} style={{ gridColumn: `span ${chamber.span}` }}>
                 <div className="cluster-pc-chamber-title" title={chamber.eqpid}>
                   <div className="cluster-pc-chamber-name"><strong>{displayValue(chamber.chamber, t)}</strong>
                     {/* 과거 7일 이상 wafer 수. 1건 이상이면 눌러서 그 wafer map을 팝업으로 본다. */}

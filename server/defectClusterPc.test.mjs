@@ -136,6 +136,13 @@ test("필터 선택지는 위쪽 선택값으로 좁히고, wafer는 EQPID별로
   assert.deepEqual(clusterFilterOptions(rows, { line: "L", sdwt: "", prcGroup: "ALL" }).prcGroup, ["CVD", "DIFF", "ETCH", "PHOTO"])
   const groups = groupByEqp([{ eqpid: "E2", lotWf: "W10", metSeq: "1" }, { eqpid: "E1", lotWf: "W2", metSeq: "1" }, { eqpid: "E2", lotWf: "W9", metSeq: "1" }, { eqpid: "", lotWf: "W1", metSeq: "1" }])
   assert.deepEqual(groups.map(([key, list]) => [key, list.map((wafer) => wafer.lotWf)]), [["(No EQPID)", ["W1"]], ["E1", ["W2"]], ["E2", ["W9", "W10"]]])
+  // 챔버 안 wafer는 설비 진행시간이 최근인 것부터, 진행시간이 없으면 맨 뒤. unit_id 묶음도 같은 순서를 따른다.
+  const timed = groupByEqp([
+    { eqpid: "E1", lotWf: "W1", metSeq: "1", tkoutTime: "2026-11-19 10:00:00", unitId: "U1" }, { eqpid: "E1", lotWf: "W2", metSeq: "1", tkoutTime: "", unitId: "U1" },
+    { eqpid: "E1", lotWf: "W3", metSeq: "1", tkoutTime: "2026-11-18 09:00:00", unitId: "U1" }, { eqpid: "E1", lotWf: "W4", metSeq: "1", tkoutTime: "2026-11-18 23:00:00", unitId: "U2" },
+  ])
+  assert.deepEqual(timed[0][1].map((wafer) => wafer.lotWf), ["W1", "W4", "W3", "W2"])
+  assert.deepEqual(groupByUnit(timed[0][1]).map(({ unit, wafers }) => [unit, wafers.map((wafer) => wafer.lotWf)]), [["U1", ["W1", "W3", "W2"]], ["U2", ["W4"]]])
 })
 
 test("clusters 컬럼은 숫자를 검증해 화면용으로 바꾸고, 없거나 깨진 값은 빈 배열로 둔다", () => {

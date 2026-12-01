@@ -10,6 +10,8 @@ export const EMPTY_FILTERS = { line: "", sdwt: "", prcGroup: "ALL" }
 export const NO_VALUE = "(None)"
 export const NO_EQPID = "(No EQPID)"
 
+const byTkout = (a, b) => (!a.tkoutTime - !b.tkoutTime) || (b.tkoutTime || "").localeCompare(a.tkoutTime || "")
+
 const sorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
 
 // catalog row = [line, sdwt 값 목록, prcGroup 값 목록]. 각 필터의 선택지는 위쪽 필터 선택값으로 좁힌다.
@@ -24,7 +26,8 @@ export function clusterFilterOptions(rows, filters) {
   return options
 }
 
-// EQPID별로 묶고, 묶음과 그 안의 wafer를 이름 순으로 정렬한다.
+// EQPID별로 묶고 묶음은 이름 순으로 둔다. 묶음 안 wafer는 설비 진행시간(tkoutTime, "YYYY-MM-DD HH:MM:SS")이 최근인 것부터 두고,
+// 진행시간이 없는 wafer는 맨 뒤, 같은 진행시간끼리는 wafer 이름 순으로 둔다(unit_id 묶음도 이 순서를 그대로 따른다).
 export function groupByEqp(wafers) {
   const groups = new Map()
   for (const wafer of wafers) {
@@ -34,7 +37,7 @@ export function groupByEqp(wafers) {
   }
   const compare = (a, b) => a.localeCompare(b, undefined, { numeric: true })
   return [...groups.entries()].sort(([a], [b]) => compare(a, b))
-    .map(([key, list]) => [key, list.sort((a, b) => compare(a.lotWf, b.lotWf) || compare(a.metSeq, b.metSeq))])
+    .map(([key, list]) => [key, list.sort((a, b) => byTkout(a, b) || compare(a.lotWf, b.lotWf) || compare(a.metSeq, b.metSeq))])
 }
 
 // wafer map 화면: PRC_Group별로 묶고, 그 안을 EQP별, 다시 챔버(EQPID)별로 묶는다. 여러 값(["ETCH", "CVD"])인 wafer는

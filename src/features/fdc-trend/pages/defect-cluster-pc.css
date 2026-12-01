@@ -465,6 +465,12 @@
   min-width: 0;
 }
 
+/* 같은 챔버(EQPID)에 이상 wafer가 2매 이상이면 경고로 옅은 주황 바탕을 쓴다. */
+.cluster-pc-chamber-warning {
+  background: #fff1e0;
+  box-shadow: inset 0 0 0 1px #fbd3a6;
+}
+
 /* 챔버 안 unit_id 묶음 */
 .cluster-pc-unit {
   display: flex;
