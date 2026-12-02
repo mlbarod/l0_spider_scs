@@ -37,6 +37,7 @@ import { handleLatestCommonalityPathRequest } from "./server/latestCommonalityPa
 import { handleMappingConfigRequest } from "./server/mappingConfig.mjs"
 import { handleDefectFiltersRequest, handleDefectFileRequest, handleDefectMapRequest } from "./server/defectSpiderData.mjs"
 import { handleDefectClusterPcRequest } from "./server/defectClusterPc.mjs"
+import { handleDefectClickHistoryRequest } from "./server/defectClickHistory.mjs"
 import { handleMailingRegistrationRequest } from "./server/mailingRegistration.mjs"
 import { handlePassHistoryRequest } from "./server/passHistory.mjs"
 import {
@@ -286,6 +287,11 @@ const server = createServer((req, res) => {
 
   if (url.pathname.startsWith("/api/defect-spider/cluster-pc/")) {
     handleDefectClusterPcRequest(req, res, url)
+    return
+  }
+
+  if (url.pathname === "/api/defect-spider/click-history") {
+    handleDefectClickHistoryRequest(req, res)
     return
   }
 

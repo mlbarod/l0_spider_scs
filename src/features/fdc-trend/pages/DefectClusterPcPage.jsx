@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useLanguage } from "@/i18n"
 
 import { fetchClusterPcCatalog, fetchClusterPcHistory, fetchClusterPcMaps, saveClusterPcFeedback } from "../api/defectClusterPcApi"
+import { saveDefectClickHistory } from "../api/defectSpiderApi"
 import { clusterFilterOptions, clusterLabel, groupByHistory, groupByPrcEqp, waferKey, EMPTY_FILTERS, FILTERS, GRID_COLUMNS, NO_EQPID, NO_VALUE } from "../utils/defectClusterPc.mjs"
 import "./defect-cluster-pc.css"
 
@@ -39,6 +40,7 @@ export const CLUSTER_PC_TEXT = {
     historyTitle: (chamber) => `${chamber} 과거 7일내 이상 wafer map`, historyDescription: (eqpid) => `EQPID ${eqpid} · 최신 결과 제외 · 최근 결과부터 표시`,
     historyLoading: "과거 wafer map을 불러오는 중입니다.", noHistory: "과거 7일내 이상 이력이 없습니다.", resultTime: "결과 기준",
     none: "(없음)", noEqpid: "(EQPID 없음)", noUnit: "(unit 없음)",
+    clickHistoryError: "Defect 클릭이력을 저장하지 못했습니다.",
     sortTitle: "설비호기 정렬 순서", sortPrc: "PRC Group", sortHistory: "7일내 이상건수", historyGroup: "과거 7일내 이상건수 많은 순",
     guide: "몰림PC 알고리즘 설명", guideDescription: "몰림PC 이상감지가 wafer를 판정하는 방법", guidePage: "/cluster-pc-algorithm.html",
   },
@@ -62,6 +64,7 @@ export const CLUSTER_PC_TEXT = {
     historyTitle: (chamber) => `${chamber} anomaly wafer maps in the past 7 days`, historyDescription: (eqpid) => `EQPID ${eqpid} · Latest results excluded · Newest first`,
     historyLoading: "Loading past wafer maps.", noHistory: "No anomalies in the past 7 days.", resultTime: "Result time",
     none: "(None)", noEqpid: "(No EQPID)", noUnit: "(No unit)",
+    clickHistoryError: "Unable to save Defect click history.",
     sortTitle: "Equipment sort order", sortPrc: "PRC Group", sortHistory: "Anomalies in 7 days", historyGroup: "Most anomalies in past 7 days first",
     guide: "Clustered PC Algorithm Guide", guideDescription: "How Clustered PC Anomaly Detection judges wafers", guidePage: "/cluster-pc-algorithm.en.html",
   },
@@ -85,6 +88,7 @@ export const CLUSTER_PC_TEXT = {
     historyTitle: (chamber) => `${chamber} 过去7天内异常晶圆 map`, historyDescription: (eqpid) => `EQPID ${eqpid} · 不含最新结果 · 从最近结果开始显示`,
     historyLoading: "正在加载过去的晶圆 map。", noHistory: "过去7天内没有异常记录。", resultTime: "结果基准",
     none: "（无）", noEqpid: "（无 EQPID）", noUnit: "（无 unit）",
+    clickHistoryError: "无法保存 Defect 点击记录。",
     sortTitle: "设备号排序方式", sortPrc: "PRC Group", sortHistory: "7天内异常数", historyGroup: "按过去7天内异常数从多到少",
     guide: "聚集PC算法说明", guideDescription: "聚集PC异常检测如何判定晶圆", guidePage: "/cluster-pc-algorithm.zh-CN.html",
   },
@@ -279,6 +283,17 @@ export function DefectClusterPcPage() {
   }, [catalog?.snapshot, filters])
 
   useEffect(() => { setFeedback({}) }, [catalog?.snapshot])
+  // 선택한 화면이 표시되면 클릭이력을 한 번만 저장한다(l0_spider와 같은 방식).
+  const recordedView = useRef(null)
+  const clickHistoryError = useRef(t.clickHistoryError)
+  clickHistoryError.current = t.clickHistoryError
+  useEffect(() => {
+    if (!maps.data || !filters.line || !filters.sdwt || recordedView.current === filters) return
+    recordedView.current = filters
+    void saveDefectClickHistory({ app: "cluster-pc", line: filters.line, prcGroup: filters.prcGroup }).catch(() => {
+      toast.error(clickHistoryError.current)
+    })
+  }, [maps.data, filters])
   // EQP별 "몰림PC 판정 사유 숨기기" 여부. 새 wafer map을 받으면 모두 판정 사유를 보여주는 상태로 시작한다.
   const [hiddenReasons, setHiddenReasons] = useState({})
   useEffect(() => { setHiddenReasons({}) }, [maps.data])

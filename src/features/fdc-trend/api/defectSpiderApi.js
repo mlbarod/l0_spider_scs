@@ -48,3 +48,17 @@ export async function fetchDefectMaps({ filePath, eqpCh, signal, ...selection })
   if (!response.ok) throw new Error(getApiErrorMessage(payload, "wafer map을 불러올 수 없습니다."))
   return payload
 }
+
+// Defect SPIDER 클릭이력 저장(server/defectClickHistory.mjs). app: "all-line-chambers" | "post-depo-pc" | "cluster-pc"
+export async function saveDefectClickHistory({ app, line, prcGroup }) {
+  const response = await fetch("/api/defect-spider/click-history", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ app, line, prcGroup }),
+  })
+  const body = await response.json().catch(() => null)
+  if (!response.ok || body?.ok !== true || !Number.isFinite(Number(body.affectedRows)) || Number(body.affectedRows) < 1) {
+    throw new Error("Unable to save Defect click history.")
+  }
+  return body
+}

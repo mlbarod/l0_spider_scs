@@ -1,4 +1,5 @@
-import { useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { toast } from "sonner"
 import { sanitizeErrorMessage } from "../api/errorMessage.js"
 import { useQuery } from "@tanstack/react-query"
 import { ArrowLeft, ArrowUp } from "lucide-react"
@@ -6,8 +7,9 @@ import { Link } from "react-router-dom"
 
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { useLanguage } from "@/i18n"
 
-import { fetchDefectFilters, fetchDefectFile } from "../api/defectSpiderApi"
+import { fetchDefectFilters, fetchDefectFile, saveDefectClickHistory } from "../api/defectSpiderApi"
 import { fetchLineMapping } from "../api/mappingConfigApi"
 import { isLineMappingQueryReady } from "../api/mappingContract.mjs"
 import { DefectScatterChart } from "../components/DefectScatterChart"
@@ -34,7 +36,13 @@ function DefectFilterRow({ title, options, selected, onSelect, placeholder }) {
   )
 }
 
-function DefectGroupCharts({ line, pathSdwt, sdwtLabel, step, prcGroup }) {
+const CLICK_HISTORY_ERROR = {
+  ko: "Defect 클릭이력을 저장하지 못했습니다.",
+  en: "Unable to save Defect click history.",
+  "zh-CN": "无法保存 Defect 点击记录。",
+}
+
+function DefectGroupCharts({ line, pathSdwt, sdwtLabel, step, prcGroup, onChartDraw }) {
   const selection = { line, pathSdwt, step, prcGroup, mainSeq: null, metSeq: null }
   const filesQuery = useQuery({
     queryKey: ["defect-filters", step, line, pathSdwt, prcGroup, null, null],
@@ -58,7 +66,7 @@ function DefectGroupCharts({ line, pathSdwt, sdwtLabel, step, prcGroup }) {
           <div className="grid min-w-[640px] grid-cols-2 gap-4">
             {filesQuery.data.files.map((pair) => (
               <DefectChartTrellis key={JSON.stringify([pair.path, pair.main_seq, pair.met_seq])} pair={pair} selection={selection}
-                sdwtLabel={sdwtLabel} listDate={defectListDate(filesQuery.data.source_path)} />
+                sdwtLabel={sdwtLabel} listDate={defectListDate(filesQuery.data.source_path)} onChartDraw={onChartDraw} />
             ))}
           </div>
         </div>
@@ -84,7 +92,7 @@ function buildDefectHistoryEntry({ pair, selection, sdwtLabel, listDate, eqpCh }
   }
 }
 
-function DefectChartTrellis({ pair, selection, sdwtLabel, listDate }) {
+function DefectChartTrellis({ pair, selection, sdwtLabel, listDate, onChartDraw }) {
   const failSelection = { ...selection, mainSeq: pair.main_seq, metSeq: pair.met_seq }
   const failQuery = useQuery({
     queryKey: ["defect-file", failSelection, pair.fail_path],
@@ -100,6 +108,8 @@ function DefectChartTrellis({ pair, selection, sdwtLabel, listDate }) {
     retry: false,
   })
   const groups = failQuery.isSuccess ? failQuery.data.eqp_ch_groups ?? [] : []
+  const chartDrawn = groups.length > 0 && allQuery.isSuccess
+  useEffect(() => { if (chartDrawn) onChartDraw() }, [chartDrawn, onChartDraw])
   if (!groups.length) {
     return (
       <section className="col-span-2 min-w-0 space-y-3 rounded-xl border bg-card p-4">
@@ -150,6 +160,9 @@ export function DefectSpiderPage() {
   const [selectedLine, setSelectedLine] = useState("")
   const [selectedTeam, setSelectedTeam] = useState("")
   const [selectedGroup, setSelectedGroup] = useState(null)
+  // 필터를 누를 때마다 늘려, 같은 값을 다시 눌러도 별도 조회로 클릭이력을 저장한다.
+  const [viewVersion, setViewVersion] = useState(0)
+  const { language } = useLanguage()
   const mappingQuery = useQuery({
     queryKey: ["l0-spider-line-mapping"],
     queryFn: fetchLineMapping,
@@ -173,6 +186,22 @@ export function DefectSpiderPage() {
   const groups = filtersQuery.isSuccess ? filtersQuery.data.filters.prc_group ?? [] : []
   const activeGroup = groups.includes(selectedGroup) ? selectedGroup : null
   const visibleGroups = activeGroup === null ? groups : [activeGroup]
+  // 선택한 조건의 첫 번째 유효 차트가 그려지면 클릭이력을 한 번만 저장한다(l0_spider와 같은 방식).
+  const recordedDrawing = useRef("")
+  const clickHistoryError = useRef("")
+  clickHistoryError.current = CLICK_HISTORY_ERROR[language] ?? CLICK_HISTORY_ERROR.ko
+  const drawingKey = JSON.stringify([selectedStep, activeLine, activeTeam, activeGroup, viewVersion])
+  const onChartDraw = useCallback(() => {
+    if (!activeLine || !activeTeam || recordedDrawing.current === drawingKey) return
+    recordedDrawing.current = drawingKey
+    void saveDefectClickHistory({
+      app: selectedStep === "depo" ? "post-depo-pc" : "all-line-chambers",
+      line: activeLine,
+      prcGroup: activeGroup ?? "ALL",
+    }).catch(() => {
+      toast.error(clickHistoryError.current)
+    })
+  }, [selectedStep, activeLine, activeTeam, activeGroup, drawingKey])
 
   return (
     <div ref={pageRef} className="relative flex h-full min-h-0 min-w-0 flex-col overflow-y-auto bg-muted/30">
@@ -199,6 +228,7 @@ export function DefectSpiderPage() {
             onSelect={(step) => {
               setSelectedStep(step)
               setSelectedGroup(null)
+              setViewVersion((version) => version + 1)
             }} />
           <DefectFilterRow title="Line Name" options={lines.map((line) => ({ value: line, label: formatLineDisplayName(line) }))}
             selected={activeLine} placeholder={mappingQuery.isPending ? "Loading…" : "No lines are available."}
@@ -206,16 +236,21 @@ export function DefectSpiderPage() {
               setSelectedLine(line)
               setSelectedTeam("")
               setSelectedGroup(null)
+              setViewVersion((version) => version + 1)
             }} />
           <DefectFilterRow title="SDWT" options={teams} selected={activeTeam}
             placeholder={activeLine ? "No matching items." : "Select Line Name first"}
             onSelect={(team) => {
               setSelectedTeam(team)
               setSelectedGroup(null)
+              setViewVersion((version) => version + 1)
             }} />
           <DefectFilterRow title="PRC Group"
             options={groups.length ? [{ value: null, label: "ALL" }, ...groups.map((group) => ({ value: group, label: group }))] : []}
-            selected={activeGroup} onSelect={setSelectedGroup}
+            selected={activeGroup} onSelect={(group) => {
+              setSelectedGroup(group)
+              setViewVersion((version) => version + 1)
+            }}
             placeholder={!activeTeam ? "Select SDWT first" : filtersQuery.isError ? "PRC Group을 불러올 수 없습니다."
               : filtersQuery.isPending ? "Loading…" : "No matching items."} />
         </div>
@@ -245,7 +280,7 @@ export function DefectSpiderPage() {
             <div className="space-y-6 p-4">
               {visibleGroups.map((prcGroup) => (
                 <DefectGroupCharts key={JSON.stringify([selectedStep, activeLine, activeTeam, prcGroup])}
-                  line={activeLine} pathSdwt={activeTeam} sdwtLabel={sdwtMapping[activeTeam] ?? activeTeam} step={selectedStep} prcGroup={prcGroup} />
+                  line={activeLine} pathSdwt={activeTeam} sdwtLabel={sdwtMapping[activeTeam] ?? activeTeam} step={selectedStep} prcGroup={prcGroup} onChartDraw={onChartDraw} />
               ))}
             </div>
           ) : (
