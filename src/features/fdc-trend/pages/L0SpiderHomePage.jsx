@@ -78,6 +78,15 @@ const spiderSuites = [
     active: true,
     status: "Live",
   },
+  {
+    icon: Activity,
+    title: "L1 SPIDER",
+    subtitle: "Track L1 equipment and process signals.",
+    category: "L1",
+    externalHref: "http://mem-etch-spider-scs.samsungds.net:32604",
+    active: true,
+    status: "Live",
+  },
 ]
 
 // Defect SPIDER card opens this app selection dialog.
@@ -340,6 +349,8 @@ export function L0SpiderHomePage() {
                   <DefectSpiderDialog key={app.title}>
                     <button type="button" className={cn(className, "cursor-pointer text-left")} style={style}>{content}</button>
                   </DefectSpiderDialog>
+                ) : app.externalHref ? (
+                  <a key={app.title} href={app.externalHref} target="_blank" rel="noopener noreferrer" className={className} style={style}>{content}</a>
                 ) : (
                   <PrefetchLink key={app.title} to={app.href} className={className} style={style}>{content}</PrefetchLink>
                 )
