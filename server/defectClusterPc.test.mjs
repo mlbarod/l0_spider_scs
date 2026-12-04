@@ -86,13 +86,14 @@ test("maps는 필터에 맞는 wafer만 읽고, 허용 폴더 밖 경로와 갱�
     const params = new URLSearchParams({ snapshot: "2026-11-18 09:00", line: "L", sdwt: "S1", prcGroup: "CVD" })
     const body = await service({ method: "GET" }, url(`maps?${params}`), config)
     assert.equal(body.total, 2)
-    assert.deepEqual(body.wafers.map((wafer) => [wafer.lotWf, wafer.xy, wafer.error]), [["W1", [10, 20], undefined], ["W3", [], "Path is not allowed."]])
-    assert.deepEqual([body.wafers[0].tkoutTime, body.wafers[0].rootLotId, body.wafers[0].slot], ["2026-11-18 01:02:03", "R1", ""])
+    assert.deepEqual(body.wafers.map((wafer) => [wafer.lotWf, wafer.xy, wafer.error]), [["W3", [], "Path is not allowed."], ["W1", [10, 20], undefined]])
+    assert.deepEqual([body.wafers[1].tkoutTime, body.wafers[1].rootLotId, body.wafers[1].slot], ["2026-11-18 01:02:03", "R1", ""])
     assert.equal(sourceReads.length, 1)
 
     params.set("prcGroup", "ALL")
     const all = await service({ method: "GET" }, url(`maps?${params}`), config)
-    assert.deepEqual(all.wafers.map((wafer) => wafer.lotWf), ["W1", "W2", "W3"])
+    // 화면 묶음 순서(PRC_Group → EQPID)로 보낸다.
+    assert.deepEqual(all.wafers.map((wafer) => wafer.lotWf), ["W3", "W1", "W2"])
 
     params.delete("sdwt")
     await assert.rejects(service({ method: "GET" }, url(`maps?${params}`), config), { status: 400 })
@@ -114,6 +115,42 @@ test("maps는 한 번에 최대 MAX_WAFERS매만 읽는다", async () => {
     const body = await service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-18 09:00", line: "L", sdwt: NO_VALUE })}`), config)
     assert.equal(body.total, MAX_WAFERS + 5)
     assert.equal(body.wafers.length, MAX_WAFERS)
+  } finally { await rm(base, { recursive: true, force: true }) }
+})
+
+test("maps는 page로 MAX_WAFERS매씩 나눠 보내고, 범위를 넘으면 마지막 페이지를, 잘못된 값은 400을 보낸다", async () => {
+  const { base, config, eads } = await fixture()
+  try {
+    // PRC_Group(NO_VALUE는 맨 뒤) → EQPID 순서로 페이지를 나눈다.
+    const list = Array.from({ length: MAX_WAFERS + 5 }, (_, i) => ({ line: "L", device: "D", prc_group: i < 5 ? "" : "CVD", main_seq: "S", met_seq: "1", eqpid: `E${i % 3}`, lot_wf: `W${i}`, path: join(eads, "a.parquet") }))
+    const service = createClusterPcService({ readList: async () => list, readSource: async () => [], now: () => new Date(2026, 11, 31) })
+    const maps = (page) => service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-18 09:00", line: "L", sdwt: NO_VALUE, ...(page ? { page } : {}) })}`), config)
+    const first = await maps()
+    assert.deepEqual([first.page, first.total, first.wafers.length], [1, MAX_WAFERS + 5, MAX_WAFERS])
+    assert.ok(first.wafers.every((wafer) => wafer.prcGroup[0] === "CVD"))
+    assert.deepEqual([...new Set(first.wafers.map((wafer) => wafer.eqpid))], ["E0", "E1", "E2"])
+    const second = await maps("2")
+    assert.deepEqual([second.page, second.wafers.length], [2, 5])
+    assert.deepEqual(second.wafers.map((wafer) => wafer.lotWf), ["W0", "W3", "W1", "W4", "W2"])
+    assert.equal((await maps("9")).page, 2)
+    for (const page of ["0", "-1", "a", "1.5"]) await assert.rejects(maps(page), { status: 400 })
+  } finally { await rm(base, { recursive: true, force: true }) }
+})
+
+test("maps는 같은 좌표 파일을 wafer 수와 관계없이 한 번만 읽는다", async () => {
+  const { base, config, eads } = await fixture()
+  try {
+    await writeFile(join(eads, "c.parquet"), "")
+    const list = Array.from({ length: 30 }, (_, i) => ({ line: "L", device: "D", main_seq: "S", met_seq: "1", eqpid: "E", lot_wf: `W${i}`, path: join(eads, i % 2 ? "a.parquet" : "c.parquet") }))
+    const reads = []
+    const service = createClusterPcService({
+      readList: async () => list,
+      readSource: async (path) => { reads.push(path); return list.map((row, i) => ({ lot_wf: row.lot_wf, coorx: i * 100, coory: 0 })) },
+      now: () => new Date(2026, 11, 31),
+    })
+    const body = await service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-18 09:00", line: "L", sdwt: NO_VALUE })}`), config)
+    assert.equal(reads.length, 2)
+    assert.deepEqual(body.wafers.map((wafer) => wafer.xy), list.map((_, i) => [i, 0]))
   } finally { await rm(base, { recursive: true, force: true }) }
 })
 

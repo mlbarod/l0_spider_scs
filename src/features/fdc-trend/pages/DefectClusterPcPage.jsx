@@ -27,6 +27,8 @@ export const CLUSTER_PC_TEXT = {
     noResults: "몰림으로 검출된 wafer가 없습니다.", loading: "Loading…", noMatch: "일치하는 항목이 없습니다.",
     lineFirst: "Line Name을 먼저 선택하세요.", sdwtFirst: "SDWT를 먼저 선택하세요.",
     limit: (total, limit) => `검출 wafer ${total.toLocaleString()}매 중 ${limit}매만 표시합니다. 필터를 더 좁혀 주세요.`,
+    pages: (total, limit) => `검출 wafer ${total.toLocaleString()}매를 한 페이지에 ${limit}매씩 나눠 표시합니다. 번호를 눌러 다음 wafer map을 확인하세요.`,
+    pageNav: "wafer map 페이지", page: (page) => `${page} 페이지`,
     prompt: "Line Name과 SDWT를 선택하면 몰림으로 검출된 wafer map을 EQPID별로 표시합니다.",
     mapsLoading: "wafer map을 불러오는 중입니다.", noWafers: "선택 조건에 해당하는 wafer가 없습니다.",
     legend: "몰림으로 검출된 wafer · 파란 원: 군집 창, 파란 음영: 비교 영역",
@@ -56,6 +58,8 @@ export const CLUSTER_PC_TEXT = {
     noResults: "No wafers were detected as clustered.", loading: "Loading…", noMatch: "No matching items.",
     lineFirst: "Select Line Name first.", sdwtFirst: "Select SDWT first.",
     limit: (total, limit) => `Showing only ${limit} of ${total.toLocaleString()} detected wafers. Narrow the filters.`,
+    pages: (total, limit) => `${total.toLocaleString()} detected wafers are split into pages of ${limit}. Click a number to view more wafer maps.`,
+    pageNav: "Wafer map pages", page: (page) => `Page ${page}`,
     prompt: "Select Line Name and SDWT to show wafer maps detected as clustered, grouped by EQPID.",
     mapsLoading: "Loading wafer maps.", noWafers: "No wafers match the selected conditions.",
     legend: "Wafers detected as clustered · Blue circle: cluster window, blue shading: comparison area",
@@ -85,6 +89,8 @@ export const CLUSTER_PC_TEXT = {
     noResults: "没有检测为聚集的晶圆。", loading: "加载中…", noMatch: "没有匹配的项目。",
     lineFirst: "请先选择 Line Name。", sdwtFirst: "请先选择 SDWT。",
     limit: (total, limit) => `检测到 ${total.toLocaleString()} 片晶圆，仅显示 ${limit} 片。请缩小筛选范围。`,
+    pages: (total, limit) => `检测到的 ${total.toLocaleString()} 片晶圆按每页 ${limit} 片分页显示。点击页码查看更多晶圆 map。`,
+    pageNav: "晶圆 map 分页", page: (page) => `第 ${page} 页`,
     prompt: "选择 Line Name 和 SDWT 后，将按 EQPID 显示检测为聚集的晶圆 map。",
     mapsLoading: "正在加载晶圆 map。", noWafers: "没有符合所选条件的晶圆。",
     legend: "检测为聚集的晶圆 · 蓝色圆圈：聚集窗口，蓝色阴影：比较区域",
@@ -318,6 +324,9 @@ export function DefectClusterPcPage() {
   const [catalogVersion, setCatalogVersion] = useState(0)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [maps, setMaps] = useState({ data: null, loading: false, error: "" })
+  // wafer map 페이지(서버가 MAX_WAFERS매씩 나눠 보낸다). pageCount는 다음 페이지를 불러오는 동안에도 번호 버튼을 유지하려고 따로 둔다.
+  const [page, setPage] = useState(1)
+  const [pageCount, setPageCount] = useState(1)
   const [feedback, setFeedback] = useState({})   // waferKey -> { saved, saving }. 결과 시각이 바뀌면 비운다.
   // 설비호기 정렬 순서: "prc"(PRC_Group별 묶음, 기본) | "history"(과거 7일내 이상건수 많은 챔버 순)
   const [sortMode, setSortMode] = useState("prc")
@@ -335,13 +344,15 @@ export function DefectClusterPcPage() {
     if (!catalog?.snapshot || !filters.line || !filters.sdwt) return
     const controller = new AbortController()
     let active = true
-    fetchClusterPcMaps(catalog.snapshot, filters, controller.signal).then((data) => {
-      if (active) setMaps({ data, loading: false, error: "" })
+    fetchClusterPcMaps(catalog.snapshot, filters, page, controller.signal).then((data) => {
+      if (!active) return
+      setMaps({ data, loading: false, error: "" })
+      setPageCount(Math.max(1, Math.ceil(data.total / data.limit)))
     }).catch((error) => {
       if (active && error.name !== "AbortError") setMaps({ data: null, loading: false, error: error.message })
     })
     return () => { active = false; controller.abort() }
-  }, [catalog?.snapshot, filters])
+  }, [catalog?.snapshot, filters, page])
 
   useEffect(() => { setFeedback({}) }, [catalog?.snapshot])
   // 선택한 화면이 표시되면 클릭이력을 한 번만 저장한다(l0_spider와 같은 방식).
@@ -401,10 +412,20 @@ export function DefectClusterPcPage() {
     const next = { ...filters, [key]: value }
     for (const filter of FILTERS.slice(index + 1)) next[filter.key] = EMPTY_FILTERS[filter.key]
     setMaps({ data: null, loading: Boolean(next.line && next.sdwt), error: "" })
+    setPage(1)
+    setPageCount(1)
     setFilters(next)
+  }
+  function selectPage(value) {
+    if (value === page) return
+    setMaps({ data: null, loading: true, error: "" })
+    setPage(value)
+    container.current?.scrollTo({ top: 0 })
   }
   function refresh() {
     setFilters(EMPTY_FILTERS)
+    setPage(1)
+    setPageCount(1)
     setMaps({ data: null, loading: false, error: "" })
     setCatalog(null)
     setCatalogError("")
@@ -442,8 +463,13 @@ export function DefectClusterPcPage() {
     </section>
     <main className="defect-list-content space-y-4">
       {maps.data && maps.data.total > maps.data.limit && <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-        {t.limit(maps.data.total, maps.data.limit)}
+        {t.pages(maps.data.total, maps.data.limit)}
       </div>}
+      {/* 설비별 SPEC내 이상감지와 같은 숫자 버튼 페이지 이동 */}
+      {pageCount > 1 && filters.line && filters.sdwt && <nav className="flex flex-wrap items-center justify-center gap-1 rounded-xl border bg-background px-3 py-2" aria-label={t.pageNav}>
+        {Array.from({ length: pageCount }, (_, index) => index + 1).map((value) => <Button key={value} type="button" size="sm" className="size-8 p-0"
+          variant={page === value ? "default" : "outline"} aria-label={t.page(value)} aria-current={page === value ? "page" : undefined} onClick={() => selectPage(value)}>{value}</Button>)}
+      </nav>}
       {maps.data?.historyDaily && waferCount > 0 && <DailyHistoryDashboard wafers={maps.data.wafers} daily={maps.data.historyDaily} snapshot={maps.data.snapshot} onSelect={selectDaily} t={t} />}
       {(!filters.line || !filters.sdwt) && <p className="py-20 text-center text-sm text-muted-foreground">{t.prompt}</p>}
       {maps.loading && <p role="status" className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />{t.mapsLoading}</p>}

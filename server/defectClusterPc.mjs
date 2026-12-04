@@ -30,7 +30,7 @@ const READ_CONCURRENCY = 8
 const requestError = (message, status = 400) => Object.assign(new Error(message), { status })
 const text = (value) => String(value ?? "").trim()
 
-// 파일 버전(mtime, size)이 같으면 다시 읽지 않는다.
+// 파일 버전(mtime, size)이 같으면 다시 읽지 않는다. 읽는 중인 파일을 다른 요청이 찾으면 같은 읽기 결과를 기다린다.
 function createParquetReader(read, maxEntries = 32) {
   const cache = new Map()
   return async (path) => {
@@ -38,8 +38,9 @@ function createParquetReader(read, maxEntries = 32) {
     const key = `${path}|${info.mtimeMs}|${info.size}`
     const cached = getLruEntry(cache, key)
     if (cached) return cached
-    const rows = await read(path)
-    return setLruEntry(cache, key, rows, maxEntries)
+    const pending = setLruEntry(cache, key, read(path), maxEntries)
+    try { return await pending }
+    catch (error) { if (cache.get(key) === pending) cache.delete(key); throw error }
   }
 }
 
@@ -47,6 +48,24 @@ function createParquetReader(read, maxEntries = 32) {
 const readList = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors }), 8)
 // 좌표 파일은 좌표 3개 컬럼과 카드 표시·묶음용 5개 컬럼만 읽는다(전체 컬럼을 풀지 않아 빠르다). 없는 컬럼은 빈 값이 된다.
 export const readPoints = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors, columns: ["lot_wf", "coorx", "coory", "tkout_time", "root_lot_id", "lot_id", "unit_id", "stepid"] }))
+// 과거 이력 중복 확인에는 설비 진행시간만 필요하므로 좌표 컬럼을 풀지 않는다.
+const readTimes = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors, columns: ["lot_wf", "tkout_time"] }), 64)
+
+// 좌표 파일 행을 lot_wf별로 한 번만 나눠 둔다(wafer마다 파일 전체를 다시 훑지 않는다). 같은 파일 버전이면 reader가 같은 배열을 돌려준다.
+const rowsByLotWf = new WeakMap()
+function lotWfRows(source, lotWf) {
+  let index = rowsByLotWf.get(source)
+  if (!index) {
+    index = new Map()
+    for (const row of source) {
+      const key = text(row.lot_wf)
+      if (!index.has(key)) index.set(key, [])
+      index.get(key).push(row)
+    }
+    rowsByLotWf.set(source, index)
+  }
+  return index.get(lotWf) || []
+}
 
 // 실제 경로(symlink 해석 후)가 허용 폴더 안일 때만 그 경로를 돌려준다.
 export async function confinedPath(path, roots) {
@@ -173,6 +192,14 @@ export function parseClusters(value) {
   })
 }
 
+// 같은 결과 파일 버전(readList가 같은 배열을 돌려준다)이면 다시 해석하지 않는다.
+const parsedLists = new WeakMap()
+function parsedRows(rows) {
+  if (!rows || typeof rows !== "object") return clusterRows(rows)
+  if (!parsedLists.has(rows)) parsedLists.set(rows, clusterRows(rows))
+  return parsedLists.get(rows)
+}
+
 export function clusterRows(rows) {
   return rows.map((row) => ({
     line: text(row.line), device: text(row.device), mainSeq: text(row.main_seq), metSeq: metSeqNumber(row.met_seq),
@@ -188,6 +215,14 @@ export function selectRows(rows, filters) {
     if (!value || value === "ALL") return true
     return Array.isArray(row[key]) ? row[key].includes(value) : row[key] === value
   }))
+}
+
+// 화면의 PRC_Group 카드(NO_VALUE는 맨 뒤) → EQPID 순서로 둔다. 페이지를 나눠도 같은 묶음이 한 페이지에 모이게 한다.
+export function sortForPages(rows) {
+  const compare = (a, b) => a.localeCompare(b, undefined, { numeric: true })
+  const prc = (row) => row.prcGroup.join(",")
+  const rank = (row) => (prc(row) === NO_VALUE ? 1 : 0)
+  return [...rows].sort((a, b) => rank(a) - rank(b) || compare(prc(a), prc(b)) || compare(a.eqpid, b.eqpid))
 }
 
 async function mapLimit(items, limit, worker) {
@@ -275,41 +310,53 @@ async function requestCurrentUser(req) {
   return resolveCurrentUser(getRemoteIp(req))
 }
 
-export function createClusterPcService({ readList: readListFile = readList, readSource = readPoints, saveFeedback = runClusterPcFeedback, currentUser = requestCurrentUser, now = () => new Date() } = {}) {
+export function createClusterPcService({ readList: readListFile = readList, readSource = readPoints, readTimeSource = readSource === readPoints ? readTimes : readSource, saveFeedback = runClusterPcFeedback, currentUser = requestCurrentUser, now = () => new Date() } = {}) {
   async function load(config) {
     const root = config.listRoot
     let latest
     try { latest = await latestClusterSnapshot(root) }
     catch (error) { if (error.code === "ENOENT") return { configured: false }; throw error }
     if (!latest) return { configured: true, snapshot: "", rows: [] }
-    return { configured: true, snapshot: latest.snapshot, rows: clusterRows(await readListFile(latest.listPath)) }
+    return { configured: true, snapshot: latest.snapshot, rows: parsedRows(await readListFile(latest.listPath)) }
   }
 
   // 과거 이력 행(각 행에 결과 폴더 이름 snapshot을 붙인다). 읽지 못한 이력 파일은 건너뛰어 최신 결과 화면은 그대로 보여준다.
   async function loadHistory(config, latest) {
     const rows = []
     for (const item of await historySnapshots(config.listRoot, latest, now())) {
-      try { rows.push(...clusterRows(await readListFile(item.listPath)).map((row) => ({ ...row, snapshot: item.snapshot }))) }
+      try { rows.push(...parsedRows(await readListFile(item.listPath)).map((row) => ({ ...row, snapshot: item.snapshot }))) }
       catch (error) { console.error(`[defect-cluster-pc] history skipped: ${item.snapshot}`, error.message) }
     }
     return rows
   }
 
-  // 행마다 설비 진행시간(원본 좌표 파일의 tkout_time)을 붙인다. known(행 -> 이미 읽은 값)에 있으면 다시 읽지 않는다. 못 읽으면 빈 값.
-  function withTkout(rows, roots, known = new Map()) {
-    return mapLimit(rows, READ_CONCURRENCY, async (row) => {
-      if (known.has(row)) return { ...row, tkoutTime: known.get(row) }
+  // 행들이 가리키는 좌표 파일을 파일마다 한 번만 읽는다(wafer 수가 아니라 파일 수만큼 읽는다). path -> { source } | { error }
+  async function readFiles(rows, roots, read) {
+    const paths = [...new Set(rows.map((row) => row.path))]
+    const loaded = await mapLimit(paths, READ_CONCURRENCY, async (path) => {
       try {
-        if (!row.path.endsWith(".parquet")) return { ...row, tkoutTime: "" }
-        return { ...row, tkoutTime: waferInfo(await readSource(await confinedPath(row.path, roots)), row.lotWf).tkoutTime }
-      } catch { return { ...row, tkoutTime: "" } }
+        if (!path.endsWith(".parquet")) throw requestError("Not a parquet file.")
+        return { source: await read(await confinedPath(path, roots)) }
+      } catch (error) { return { error } }
+    })
+    return new Map(paths.map((path, index) => [path, loaded[index]]))
+  }
+
+  // 행마다 설비 진행시간(원본 좌표 파일의 tkout_time)을 붙인다. known(행 -> 이미 읽은 값)에 있으면 다시 읽지 않는다. 못 읽으면 빈 값.
+  async function withTkout(rows, roots, known = new Map()) {
+    const files = await readFiles(rows.filter((row) => !known.has(row)), roots, readTimeSource)
+    return rows.map((row) => {
+      if (known.has(row)) return { ...row, tkoutTime: known.get(row) }
+      const { source } = files.get(row.path)
+      return { ...row, tkoutTime: source ? waferInfo(lotWfRows(source, row.lotWf), row.lotWf).tkoutTime : "" }
     })
   }
 
   // related(행)에 해당하는 과거 이력을 최근 결과부터 정렬하고, 같은 감지(lot_wf + 설비 진행시간)를 한 번만 남긴다.
-  async function relatedHistory(config, data, related, known) {
+  // historyRows: 미리 읽기 시작한 과거 이력 행(없으면 여기서 읽는다)
+  async function relatedHistory(config, data, related, known, historyRows = loadHistory(config, data.snapshot)) {
     const compare = (a, b) => a.localeCompare(b, undefined, { numeric: true })
-    const history = (await loadHistory(config, data.snapshot)).filter(related)
+    const history = (await historyRows).filter(related)
       .sort((a, b) => compare(b.snapshot, a.snapshot) || compare(a.lotWf, b.lotWf))
     if (!history.length) return history
     // lot_wf가 한 번만 나오면 중복일 수 없으므로 원본 파일을 읽지 않는다.
@@ -324,16 +371,14 @@ export function createClusterPcService({ readList: readListFile = readList, read
     return uniqueHistoryRows(history.map((row) => timedByRow.get(row) || row), currentRows)
   }
 
-  function readWafers(rows, roots) {
-    return mapLimit(rows, READ_CONCURRENCY, async (row) => {
+  async function readWafers(rows, roots) {
+    const files = await readFiles(rows, roots, readSource)
+    return rows.map((row) => {
       const base = { line: row.line, device: row.device, mainSeq: row.mainSeq, metSeq: row.metSeq, eqpid: row.eqpid, prcGroup: row.prcGroup, lotWf: row.lotWf, clusters: row.clusters, ...(row.snapshot ? { snapshot: row.snapshot } : {}) }
-      try {
-        if (!row.path.endsWith(".parquet")) throw requestError("Not a parquet file.")
-        const source = await readSource(await confinedPath(row.path, roots))
-        return { ...base, ...waferInfo(source, row.lotWf), xy: packPoints(source, row.lotWf) }
-      } catch (error) {
-        return { ...base, xy: [], error: error.code === "ENOENT" ? "Source file not found." : error.code === "DEFECT_PATH_DENIED" ? "Path is not allowed." : "Unable to read the source file." }
-      }
+      const { source, error } = files.get(row.path)
+      if (error) return { ...base, xy: [], error: error.code === "ENOENT" ? "Source file not found." : error.code === "DEFECT_PATH_DENIED" ? "Path is not allowed." : "Unable to read the source file." }
+      const waferRows = lotWfRows(source, row.lotWf)
+      return { ...base, ...waferInfo(waferRows, row.lotWf), xy: packPoints(waferRows, row.lotWf) }
     })
   }
 
@@ -364,6 +409,8 @@ export function createClusterPcService({ readList: readListFile = readList, read
     if (req.method !== "GET") throw requestError("Method not allowed", 405)
     if (command === "catalog") {
       const data = await load(config)
+      // 화면에서 필터를 고르는 동안 과거 7일 결과 파일을 미리 읽어 둔다(첫 wafer map 조회 시간을 줄인다). 실패해도 maps에서 다시 읽는다.
+      if (data.snapshot) loadHistory(config, data.snapshot).catch(() => {})
       // 필터 구성용 값만 보낸다. 파일 경로는 화면에 노출하지 않는다.
       return { ok: true, configured: data.configured, snapshot: data.snapshot || "",
         rows: (data.rows || []).map((row) => [row.line, row.sdwt, row.prcGroup]) }
@@ -386,15 +433,22 @@ export function createClusterPcService({ readList: readListFile = readList, read
     if (!data.configured) throw requestError(RESULT_NOT_FOUND, 404)
     // 화면이 본 결과와 다른 시각의 결과를 섞어 그리지 않는다.
     if (text(url.searchParams.get("snapshot")) !== data.snapshot) throw requestError(RESULT_CHANGED, 410)
-    const selected = selectRows(data.rows, filters)
-    const shown = selected.slice(0, MAX_WAFERS)
+    // page = 1부터. MAX_WAFERS매씩 나눠 보여주고, 마지막 페이지를 넘으면 마지막 페이지를 보낸다.
+    const pageText = text(url.searchParams.get("page")) || "1"
+    if (!/^\d{1,6}$/.test(pageText) || Number(pageText) < 1) throw requestError("Check the page number.")
+    const selected = sortForPages(selectRows(data.rows, filters))
+    const page = Math.min(Number(pageText), Math.max(1, Math.ceil(selected.length / MAX_WAFERS)))
+    const shown = selected.slice((page - 1) * MAX_WAFERS, page * MAX_WAFERS)
+    // 과거 이력 결과 파일은 좌표 파일을 읽는 동안 함께 읽는다.
+    const historyRows = loadHistory(config, data.snapshot)
+    historyRows.catch(() => {})
     const wafers = await readWafers(shown, config.rawRoots)
     // history = { eqpid: 과거 7일 이상 wafer 수 }, historyDaily = 필터 아래 일자별 격자용 이력. 화면에 나온 챔버의 이력만 읽고, 이미 읽은 최신 결과 진행시간은 다시 읽지 않는다.
     const chambers = [...new Map(wafers.filter((wafer) => text(wafer.eqpid)).map((wafer) => [`${wafer.line}\u0000${wafer.eqpid}`, wafer])).values()]
     const related = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
     const known = new Map(shown.map((row, index) => [row, wafers[index].tkoutTime || ""]))
-    const history = await relatedHistory(config, data, related, known)
-    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, wafers, history: historyCounts(history, wafers), historyDaily: historyDaily(history, wafers, now()) }
+    const history = await relatedHistory(config, data, related, known, historyRows)
+    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(history, wafers), historyDaily: historyDaily(history, wafers, now()) }
   }
 }
 

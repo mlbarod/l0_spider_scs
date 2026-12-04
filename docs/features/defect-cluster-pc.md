@@ -23,10 +23,11 @@ l0_spider의 같은 기능을 그대로 옮겼다(2026-11-19). 몰림 판정 알
   - 1건 이상이면 건수를 눌러 그 wafer map들을 팝업으로 본다(최근 결과부터, 최대 400매, 카드에 결과 기준 시각 표시, 판정 버튼 없음). 원본 좌표 파일이 지워졌으면 그 카드에 오류만 보인다.
   - API: `maps` 응답에 `history: { eqpid: 건수 }`를 더했다. 팝업은 `GET /api/defect-spider/cluster-pc/history?snapshot=&line=&eqpid=`(최신 결과 시각이 다르면 410).
 - 과거 7일 Daily 이상건수 격자(2026-12-04): 필터 바로 아래에 PRC별·EQP별·Chamber별 3열로 일자별 건수를 GitHub commit 격자처럼 색 진하기(5단계, 열마다 최대 건수 대비)로 보여준다. 기간·중복 제거·챔버 기준은 위 이력 건수와 같고, PRC·EQP는 그 안 챔버 이력 중 하나라도 겹치는 행을 한 번씩 센다. 7일 칸 뒤 마지막 칸은 최신 결과(현재 wafer map)의 wafer 수이고, 누르면 해당 PRC_Group 카드·EQP 묶음·챔버 위치로 스크롤한다("7일내 이상건수" 정렬에서 PRC를 누르면 PRC Group 정렬로 바꾼다). PRC는 과거 7일 합계 많은 순, EQP·Chamber는 이름 내림차순이다. 기본은 열마다 앞 5개만, "펼치기"로 전체를 본다. `maps` 응답에 `historyDaily: { days, rows: [[days 위치, 겹치는 챔버 eqpid 목록]] }`를 더했다.
-- 한 번에 최대 400매까지 표시하고, 넘으면 필터를 좁히라는 안내를 띄운다.
+- 페이지(2026-12-04): 한 페이지에 최대 400매까지 표시한다. 넘으면 안내 문구와 함께 설비별 SPEC내 이상감지와 같은 숫자 버튼(1, 2, 3…)이 나오고, 누르면 다음 400매를 불러온다. 서버는 화면 묶음 순서(PRC_Group, `(None)`은 맨 뒤 → EQPID)로 정렬한 뒤 나누므로 같은 묶음은 가능한 한 한 페이지에 모인다. 과거 7일내 이상건수와 Daily 격자는 그 페이지에 나온 챔버 기준이다. 필터를 바꾸거나 새로고침하면 1페이지로 돌아간다.
 - 빠르게 그리기: 서버가 좌표를 0.1mm 정수 배열로 줄여 보내고(gzip), 화면은 canvas에 직접 그린다. 화면에 보이는 wafer만 먼저 그리고 나머지는 스크롤할 때 그린다.
+- 빠르게 읽기(2026-12-04): 좌표 파일은 요청 안에서 파일마다 한 번만 읽고 `lot_wf`별로 한 번만 나눈다(wafer 수가 아니라 파일 수만큼 읽는다). 과거 이력 중복 확인은 `lot_wf`, `tkout_time` 컬럼만 읽는다. 화면이 catalog를 받으면 서버가 과거 7일 결과 파일을 미리 읽어 두고, maps는 과거 결과 파일과 좌표 파일을 함께 읽는다. 같은 파일을 여러 요청이 동시에 찾으면 한 번만 읽는다.
   - 측정(synthetic, 개발 PC): 400매(wafer당 480~3,000점) 응답 약 0.4~0.5초, 클릭 후 첫 화면 약 1.1초
-- API: `GET /api/defect-spider/cluster-pc/catalog`(필터 값만, 파일 경로 미노출), `GET /api/defect-spider/cluster-pc/maps?snapshot=&line=&sdwt=&prcGroup=`(`line`, `sdwt` 필수). catalog의 행은 `[line, sdwt 값 목록, prc_group 값 목록]`이다.
+- API: `GET /api/defect-spider/cluster-pc/catalog`(필터 값만, 파일 경로 미노출), `GET /api/defect-spider/cluster-pc/maps?snapshot=&line=&sdwt=&prcGroup=&page=`(`line`, `sdwt` 필수, `page`는 1부터·생략하면 1, 숫자가 아니면 400, 마지막 페이지를 넘으면 마지막 페이지). 응답의 `total`은 전체 매수, `limit`은 페이지당 매수, `page`는 보낸 페이지다. catalog의 행은 `[line, sdwt 값 목록, prc_group 값 목록]`이다.
   - 화면에서 받은 값은 파일 경로로 쓰지 않는다. 결과 파일의 `path`만 읽는다. `path`가 l0_spider 경로(`/appdata/hadoop/code/eads/...`)이면 앞부분을 `/appdata/abnormal_trend/pic/defect`로 바꿔 읽고, 바꾼 경로도 `/appdata/abnormal_trend/pic/defect` 안쪽일 때만 읽는다.
   - 화면이 본 결과 시각(`snapshot`)과 서버의 최신 결과가 다르면 410으로 새로고침을 요청한다.
 - 몰림 근거 표시(2026-11-19): 결과의 `clusters` 값으로 map 위에 그린다.

@@ -18,7 +18,8 @@ async function get(resource, params, signal) {
 }
 
 export const fetchClusterPcCatalog = (signal) => get("catalog", {}, signal)
-export const fetchClusterPcMaps = (snapshot, filters, signal) => get("maps", { snapshot, ...filters }, signal)
+// page = 1부터, 한 페이지에 최대 limit(400)매
+export const fetchClusterPcMaps = (snapshot, filters, page, signal) => get("maps", { snapshot, ...filters, page }, signal)
 // 챔버(eqpid)의 과거 7일 몰림 wafer map(최신 결과 제외)
 export const fetchClusterPcHistory = (snapshot, line, eqpid, signal) => get("history", { snapshot, line, eqpid }, signal)
 
