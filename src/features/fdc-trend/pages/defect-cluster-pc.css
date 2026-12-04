@@ -662,7 +662,7 @@
 
 .cluster-pc-daily-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) repeat(7, 18px) 6px 18px;
+  grid-template-columns: minmax(0, 1fr) repeat(8, 18px);
   align-items: center;
   gap: 3px;
   margin-bottom: 3px;
@@ -714,8 +714,6 @@
 .cluster-pc-daily-toggle:hover { background: var(--defect-muted); }
 
 /* 마지막 칸 = 최신 결과(현재 wafer map). 누르면 그 wafer map 위치로 이동한다. */
-.cluster-pc-daily-row > :last-child { grid-column: -2; }
-
 .cluster-pc-daily-latest {
   color: var(--defect-accent) !important;
   font-weight: 700;
