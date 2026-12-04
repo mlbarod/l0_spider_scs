@@ -431,16 +431,16 @@ test("일자별 이력은 기간 안 행마다 날짜 위치와 겹치는 화면
   assert.deepEqual(daily.rows, [[6, ["EQ_1"]], [0, ["EQ_1", "EQ_2"]]])
 })
 
-test("Daily 격자는 PRC·EQP·챔버별로 겹치는 이력 행을 한 번씩 세고 합계가 많은 순으로 둔다", () => {
+test("Daily 격자는 PRC·EQP·챔버별로 겹치는 이력 행을 한 번씩 세고, PRC는 합계 많은 순, EQP·챔버는 이름 내림차순으로 둔다", () => {
   const wafers = [
-    { eqpid: "EQA_1", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] },
-    { eqpid: "EQB_1", prcGroup: ["ETCH"] }, { eqpid: "", prcGroup: ["ETCH"] },
+    { eqpid: "EQA_1", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] },
+    { eqpid: "EQB_1", prcGroup: ["ETCH"] }, { eqpid: "EQA10_1", prcGroup: ["ETCH"] }, { eqpid: "", prcGroup: ["ETCH"] },
   ]
   const daily = { days: ["d0", "d1", "d2"], rows: [[0, ["EQA_1", "EQA_2"]], [0, ["EQB_1"]], [2, ["EQB_1"]], [2, ["EQB_1"]], [1, ["EQA_2"]]] }
   const groups = dailyHistoryGroups(wafers, daily)
-  assert.deepEqual(groups.prc, [{ key: "ETCH", counts: [1, 0, 2], total: 3 }, { key: "CVD", counts: [1, 1, 0], total: 2 }])
-  assert.deepEqual(groups.eqp, [{ key: "EQB", counts: [1, 0, 2], total: 3 }, { key: "EQA", counts: [1, 1, 0], total: 2 }])
-  assert.deepEqual(groups.chamber.map((item) => [item.key, item.counts]), [["EQB_1", [1, 0, 2]], ["EQA_2", [1, 1, 0]], ["EQA_1", [1, 0, 0]]])
+  assert.deepEqual(groups.prc, [{ key: "ETCH", counts: [1, 0, 2], current: 2, total: 3 }, { key: "CVD", counts: [1, 1, 0], current: 3, total: 2 }])
+  assert.deepEqual(groups.eqp.map((item) => [item.key, item.counts, item.current]), [["EQB", [1, 0, 2], 1], ["EQA10", [0, 0, 0], 1], ["EQA", [1, 1, 0], 3]])
+  assert.deepEqual(groups.chamber.map((item) => [item.key, item.counts, item.current]), [["EQB_1", [1, 0, 2], 1], ["EQA10_1", [0, 0, 0], 1], ["EQA_2", [1, 1, 0], 2], ["EQA_1", [1, 0, 0], 1]])
   assert.deepEqual([0, 1, 2, 3, 4].map((count) => dailyLevel(count, 4)), [0, 1, 2, 3, 4])
   assert.equal(dailyLevel(1, 10), 1)
   assert.equal(dailyLevel(3, 0), 0)

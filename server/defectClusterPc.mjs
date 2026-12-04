@@ -138,7 +138,7 @@ export function historyCounts(historyRows, wafers) {
   return counts
 }
 
-// 화면 하단 일자별 격자용 과거 이력: days = 이력 기간 날짜(오래된 날부터, historySnapshots와 같은 기간),
+// 필터 아래 일자별 격자용 과거 이력: days = 이력 기간 날짜(오래된 날부터, historySnapshots와 같은 기간),
 // rows = 이력 행마다 [days 위치, 겹치는 화면 챔버 eqpid 목록]. 챔버 기준은 historyCounts와 같아 챔버별 합계가 history 건수와 같다.
 export function historyDaily(historyRows, wafers, now = new Date()) {
   const days = Array.from({ length: HISTORY_DAYS }, (_, index) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - HISTORY_DAYS + index)))
@@ -389,7 +389,7 @@ export function createClusterPcService({ readList: readListFile = readList, read
     const selected = selectRows(data.rows, filters)
     const shown = selected.slice(0, MAX_WAFERS)
     const wafers = await readWafers(shown, config.rawRoots)
-    // history = { eqpid: 과거 7일 이상 wafer 수 }, historyDaily = 하단 일자별 격자용 이력. 화면에 나온 챔버의 이력만 읽고, 이미 읽은 최신 결과 진행시간은 다시 읽지 않는다.
+    // history = { eqpid: 과거 7일 이상 wafer 수 }, historyDaily = 필터 아래 일자별 격자용 이력. 화면에 나온 챔버의 이력만 읽고, 이미 읽은 최신 결과 진행시간은 다시 읽지 않는다.
     const chambers = [...new Map(wafers.filter((wafer) => text(wafer.eqpid)).map((wafer) => [`${wafer.line}\u0000${wafer.eqpid}`, wafer])).values()]
     const related = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
     const known = new Map(shown.map((row, index) => [row, wafers[index].tkoutTime || ""]))
