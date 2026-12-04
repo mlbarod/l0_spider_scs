@@ -608,3 +608,107 @@
   border: 0;
   border-radius: 8px;
 }
+
+/* 화면 하단 "과거 7일 Daily 이상건수" 격자(GitHub commit 격자 방식): PRC별, EQP별, Chamber별 3열.
+   칸 색은 파란색 한 색의 진하기 5단계(0 = 이상 없음). */
+.cluster-pc-daily {
+  --daily-0: #ebedf0;
+  --daily-1: #b6d5f8;
+  --daily-2: #6aabf1;
+  --daily-3: #2370cd;
+  --daily-4: #0f4a96;
+}
+
+.cluster-pc-daily [data-level="0"] { background: var(--daily-0); }
+.cluster-pc-daily [data-level="1"] { background: var(--daily-1); }
+.cluster-pc-daily [data-level="2"] { background: var(--daily-2); }
+.cluster-pc-daily [data-level="3"] { background: var(--daily-3); }
+.cluster-pc-daily [data-level="4"] { background: var(--daily-4); }
+
+.cluster-pc-daily-legend {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--defect-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.cluster-pc-daily-legend i {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+}
+
+.cluster-pc-daily-legend span:first-child { margin-right: 2px; }
+.cluster-pc-daily-legend span:last-child { margin-left: 2px; }
+
+.cluster-pc-daily-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 24px;
+  padding: 12px 20px 8px;
+}
+
+@media (max-width: 900px) {
+  .cluster-pc-daily-columns { grid-template-columns: minmax(0, 1fr); }
+}
+
+.cluster-pc-daily-column h3 {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.cluster-pc-daily-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(7, 18px);
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 3px;
+}
+
+.cluster-pc-daily-row i {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  outline: 1px solid rgb(27 31 36 / 6%);
+  outline-offset: -1px;
+}
+
+.cluster-pc-daily-days span {
+  color: var(--defect-secondary);
+  font-size: 10px;
+  text-align: center;
+}
+
+.cluster-pc-daily-label {
+  overflow: hidden;
+  padding-right: 6px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluster-pc-daily-empty {
+  color: var(--defect-secondary);
+  font-size: 12px;
+}
+
+.cluster-pc-daily-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px;
+  border: 0;
+  border-top: 1px solid var(--defect-border);
+  background: none;
+  color: var(--defect-accent);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cluster-pc-daily-toggle:hover { background: var(--defect-muted); }

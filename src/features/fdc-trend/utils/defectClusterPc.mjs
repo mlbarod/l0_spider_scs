@@ -133,3 +133,30 @@ export function clusterLabel(cluster, language = "ko") {
   const zone = cluster.zone === "ring" ? t.ring : cluster.zone === "sector" ? t.sector : t.other
   return `r ${cluster.r}mm · ${t.count(cluster.k)} · ${zone} ${t.ratio(cluster.zoneRatio.toFixed(1))}`
 }
+
+// 화면 하단 "과거 7일 Daily 이상건수" 격자: PRC_Group별, EQP별, 챔버(EQPID)별 일자별 건수.
+// daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치, 겹치는 챔버 eqpid 목록]] }).
+// 묶음 하나에 챔버가 여러 개면 이력 행이 그 중 하나라도 겹칠 때 한 번만 센다. 묶음은 합계가 많은 순(같으면 이름 순)이다.
+// 결과 = { prc, eqp, chamber } 각각 [{ key, counts: [일자별 건수], total }]
+export function dailyHistoryGroups(wafers, daily) {
+  const days = daily?.days?.length || 0
+  const rows = daily?.rows || []
+  const groups = { prc: new Map(), eqp: new Map(), chamber: new Map() }
+  const add = (map, key, eqpid) => { if (!map.has(key)) map.set(key, new Set()); map.get(key).add(eqpid) }
+  for (const wafer of wafers) {
+    if (!wafer.eqpid) continue
+    add(groups.prc, (wafer.prcGroup || []).join(",") || NO_VALUE, wafer.eqpid)
+    add(groups.eqp, splitEqpid(wafer.eqpid).eqp, wafer.eqpid)
+    add(groups.chamber, wafer.eqpid, wafer.eqpid)
+  }
+  const compare = (a, b) => b.total - a.total || a.key.localeCompare(b.key, undefined, { numeric: true })
+  const count = (map) => [...map].map(([key, eqpids]) => {
+    const counts = new Array(days).fill(0)
+    for (const [day, matched] of rows) if (day >= 0 && day < days && matched.some((eqpid) => eqpids.has(eqpid))) counts[day] += 1
+    return { key, counts, total: counts.reduce((sum, value) => sum + value, 0) }
+  }).sort(compare)
+  return { prc: count(groups.prc), eqp: count(groups.eqp), chamber: count(groups.chamber) }
+}
+
+// 격자 칸 색 단계(0 = 없음, 1~4 = 그 열의 최대 건수 대비 비율)
+export const dailyLevel = (count, max) => (count > 0 && max > 0 ? Math.min(4, Math.ceil((count / max) * 4)) : 0)

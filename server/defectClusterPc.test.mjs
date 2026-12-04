@@ -3,8 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { createClusterPcService, createDefectClusterPcHandler, DEFECT_CLUSTER_PC_CONFIG, MAX_WAFERS, clusterRows, sourcePath, metSeqNumber, NO_VALUE, packPoints, formatTkout, waferInfo, historySnapshots, historyCounts, uniqueHistoryRows, parseClusters, splitValues } from "./defectClusterPc.mjs"
-import { clusterFilterOptions, clusterLabel, eqpSpan, groupByEqp, groupByHistory, groupByPrcEqp, groupByUnit, splitEqpid } from "../src/features/fdc-trend/utils/defectClusterPc.mjs"
+import { createClusterPcService, createDefectClusterPcHandler, DEFECT_CLUSTER_PC_CONFIG, MAX_WAFERS, clusterRows, sourcePath, metSeqNumber, NO_VALUE, packPoints, formatTkout, waferInfo, historySnapshots, historyCounts, historyDaily, uniqueHistoryRows, parseClusters, splitValues } from "./defectClusterPc.mjs"
+import { clusterFilterOptions, clusterLabel, dailyHistoryGroups, dailyLevel, eqpSpan, groupByEqp, groupByHistory, groupByPrcEqp, groupByUnit, splitEqpid } from "../src/features/fdc-trend/utils/defectClusterPc.mjs"
 
 const url = (path) => new URL(`/api/defect-spider/cluster-pc/${path}`, "http://localhost")
 
@@ -353,6 +353,7 @@ test("maps는 챔버별 과거 이력 건수를, history는 그 챔버의 과거
     const config = { listRoot, rawRoots: [eads] }
     const maps = await service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", sdwt: "S" })}`), config)
     assert.deepEqual(maps.history, { EQ_1: 2 })
+    assert.deepEqual(maps.historyDaily, { days: ["2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"], rows: [[6, ["EQ_1"]], [5, ["EQ_1"]]] })
     const history = await service({ method: "GET" }, url(`history?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", eqpid: "EQ_1" })}`), config)
     assert.equal(history.total, 2)
     assert.deepEqual(history.wafers.map((wafer) => [wafer.snapshot, wafer.lotWf, wafer.slot, wafer.xy]), [["2026-11-19 09:00", "H3_03", "03", []], ["2026-11-18 09:00", "H1_01", "01", [1, 1]]])
@@ -415,4 +416,32 @@ test("챔버 안 wafer는 unit_id 값별로 묶고, unit_id가 없는 wafer는 �
   const wafers = [wafer("W1", "3"), wafer("W2", "")]
   assert.deepEqual(groupByPrcEqp(wafers)[0][1][0].chambers[0].units.map((unit) => unit.unit), ["3", ""])
   assert.deepEqual(groupByHistory(wafers)[0].chambers[0].units.map((unit) => unit.unit), ["3", ""])
+})
+
+test("일자별 이력은 기간 안 행마다 날짜 위치와 겹치는 화면 챔버를 돌려주고, 챔버별 합계는 이력 건수와 같다", () => {
+  const history = [
+    { line: "L", eqpid: "EQ_1", snapshot: "2026-11-19 09:00" }, { line: "L", eqpid: "EQ_1,EQ_2", snapshot: "2026-11-13 09:00" },
+    { line: "M", eqpid: "EQ_1", snapshot: "2026-11-19 09:00" }, { line: "L", eqpid: "EQ_3", snapshot: "2026-11-18 09:00" },
+    { line: "L", eqpid: "EQ_1", snapshot: "2026-11-12 09:00" },
+  ]
+  const wafers = [{ line: "L", eqpid: "EQ_1" }, { line: "L", eqpid: "EQ_2" }, { line: "L", eqpid: "" }]
+  const daily = historyDaily(history, wafers, new Date(2026, 10, 20, 8, 0))
+  assert.equal(daily.days[0], "2026-11-13")
+  assert.equal(daily.days[6], "2026-11-19")
+  assert.deepEqual(daily.rows, [[6, ["EQ_1"]], [0, ["EQ_1", "EQ_2"]]])
+})
+
+test("Daily 격자는 PRC·EQP·챔버별로 겹치는 이력 행을 한 번씩 세고 합계가 많은 순으로 둔다", () => {
+  const wafers = [
+    { eqpid: "EQA_1", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] },
+    { eqpid: "EQB_1", prcGroup: ["ETCH"] }, { eqpid: "", prcGroup: ["ETCH"] },
+  ]
+  const daily = { days: ["d0", "d1", "d2"], rows: [[0, ["EQA_1", "EQA_2"]], [0, ["EQB_1"]], [2, ["EQB_1"]], [2, ["EQB_1"]], [1, ["EQA_2"]]] }
+  const groups = dailyHistoryGroups(wafers, daily)
+  assert.deepEqual(groups.prc, [{ key: "ETCH", counts: [1, 0, 2], total: 3 }, { key: "CVD", counts: [1, 1, 0], total: 2 }])
+  assert.deepEqual(groups.eqp, [{ key: "EQB", counts: [1, 0, 2], total: 3 }, { key: "EQA", counts: [1, 1, 0], total: 2 }])
+  assert.deepEqual(groups.chamber.map((item) => [item.key, item.counts]), [["EQB_1", [1, 0, 2]], ["EQA_2", [1, 1, 0]], ["EQA_1", [1, 0, 0]]])
+  assert.deepEqual([0, 1, 2, 3, 4].map((count) => dailyLevel(count, 4)), [0, 1, 2, 3, 4])
+  assert.equal(dailyLevel(1, 10), 1)
+  assert.equal(dailyLevel(3, 0), 0)
 })
