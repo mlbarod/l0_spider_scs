@@ -380,17 +380,19 @@ test("maps는 챔버별 과거 이력 건수를, history는 그 챔버의 과거
     const lists = {
       "2026-11-18 09:00": [row("H1_01", "EQ_1"), row("H2_02", "EQ_2")],
       "2026-11-19 09:00": [row("H3_03", "EQ_1")],
-      "2026-11-20 09:00": [row("W1_05", "EQ_1")],
+      // W1_05는 met_seq가 2개라 2행이지만 1매로, 설비 진행일(11-19) 칸에 센다.
+      "2026-11-20 09:00": [row("W1_05", "EQ_1"), { ...row("W1_05", "EQ_1"), met_seq: "2" }],
     }
     const service = createClusterPcService({
       readList: async (path) => lists[Object.keys(lists).find((name) => path.includes(name))],
-      readSource: async () => [{ lot_wf: "H1_01", coorx: 100, coory: 100 }],
+      // H1_01은 설비 진행일(11-17)이 결과 폴더 날짜(11-18)와 다르다. H3_03은 진행시간이 없어 결과 폴더 날짜를 쓴다.
+      readSource: async () => [{ lot_wf: "H1_01", coorx: 100, coory: 100, tkout_time: "2026-11-17 23:00:00" }, { lot_wf: "W1_05", coorx: 1, coory: 1, tkout_time: "2026-11-19 22:00:00" }],
       now: () => new Date(2026, 10, 20, 12, 0),
     })
     const config = { listRoot, rawRoots: [eads] }
     const maps = await service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", sdwt: "S" })}`), config)
     assert.deepEqual(maps.history, { EQ_1: 2 })
-    assert.deepEqual(maps.historyDaily, { days: ["2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"], rows: [[6, ["EQ_1"]], [5, ["EQ_1"]]] })
+    assert.deepEqual(maps.historyDaily, { days: ["2026-11-13", "2026-11-14", "2026-11-15", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19"], rows: [[6, ["EQ_1"], "CVD"], [4, ["EQ_1"], "CVD"], [6, ["EQ_1"], "CVD"]] })
     const history = await service({ method: "GET" }, url(`history?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", eqpid: "EQ_1" })}`), config)
     assert.equal(history.total, 2)
     assert.deepEqual(history.wafers.map((wafer) => [wafer.snapshot, wafer.lotWf, wafer.slot, wafer.xy]), [["2026-11-19 09:00", "H3_03", "03", []], ["2026-11-18 09:00", "H1_01", "01", [1, 1]]])
@@ -455,29 +457,38 @@ test("챔버 안 wafer는 unit_id 값별로 묶고, unit_id가 없는 wafer는 �
   assert.deepEqual(groupByHistory(wafers)[0].chambers[0].units.map((unit) => unit.unit), ["3", ""])
 })
 
-test("일자별 이력은 기간 안 행마다 날짜 위치와 겹치는 화면 챔버를 돌려주고, 챔버별 합계는 이력 건수와 같다", () => {
+test("일자별 이력은 설비 진행일(없으면 결과 폴더 날짜) 위치, 겹치는 화면 챔버, 이력 wafer의 PRC_Group을 돌려준다", () => {
   const history = [
-    { line: "L", eqpid: "EQ_1", snapshot: "2026-11-19 09:00" }, { line: "L", eqpid: "EQ_1,EQ_2", snapshot: "2026-11-13 09:00" },
-    { line: "M", eqpid: "EQ_1", snapshot: "2026-11-19 09:00" }, { line: "L", eqpid: "EQ_3", snapshot: "2026-11-18 09:00" },
-    { line: "L", eqpid: "EQ_1", snapshot: "2026-11-12 09:00" },
+    { line: "L", eqpid: "EQ_1", prcGroup: ["CVD"], snapshot: "2026-11-19 09:00", tkoutTime: "2026-11-17 23:00:00" },
+    { line: "L", eqpid: "EQ_1,EQ_2", prcGroup: ["ETCH", "CVD"], snapshot: "2026-11-13 09:00", tkoutTime: "" },
+    { line: "M", eqpid: "EQ_1", prcGroup: ["CVD"], snapshot: "2026-11-19 09:00", tkoutTime: "2026-11-19 01:00:00" },
+    { line: "L", eqpid: "EQ_3", prcGroup: ["CVD"], snapshot: "2026-11-18 09:00", tkoutTime: "2026-11-18 01:00:00" },
+    { line: "L", eqpid: "EQ_1", prcGroup: ["CVD"], snapshot: "2026-11-12 09:00", tkoutTime: "" },
+    // 결과 폴더는 기간 안이지만 설비 진행일이 기간 밖이면 격자에 넣지 않는다.
+    { line: "L", eqpid: "EQ_1", prcGroup: ["CVD"], snapshot: "2026-11-13 09:00", tkoutTime: "2026-11-12 22:00:00" },
+    { line: "L", eqpid: "EQ_2", prcGroup: [NO_VALUE], snapshot: "2026-11-15 09:00", tkoutTime: "2026-11-14 10:00:00" },
   ]
   const wafers = [{ line: "L", eqpid: "EQ_1" }, { line: "L", eqpid: "EQ_2" }, { line: "L", eqpid: "" }]
   const daily = historyDaily(history, wafers, new Date(2026, 10, 20, 8, 0))
   assert.equal(daily.days[0], "2026-11-13")
   assert.equal(daily.days[6], "2026-11-19")
-  assert.deepEqual(daily.rows, [[6, ["EQ_1"]], [0, ["EQ_1", "EQ_2"]]])
+  assert.deepEqual(daily.rows, [[4, ["EQ_1"], "CVD"], [0, ["EQ_1", "EQ_2"], "ETCH,CVD"], [1, ["EQ_2"], NO_VALUE]])
 })
 
-test("Daily 격자는 PRC·EQP·챔버별로 겹치는 이력 행을 한 번씩 세고, PRC는 합계 많은 순, EQP·챔버는 이름 내림차순으로 둔다", () => {
+test("Daily 격자는 PRC는 이력 wafer의 PRC_Group으로, EQP·챔버는 겹치는 챔버로 한 번씩 세고, 최신 결과는 wafer 매수로 센다", () => {
   const wafers = [
-    { eqpid: "EQA_1", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] }, { eqpid: "EQA_2", prcGroup: ["CVD"] },
-    { eqpid: "EQB_1", prcGroup: ["ETCH"] }, { eqpid: "EQA10_1", prcGroup: ["ETCH"] }, { eqpid: "", prcGroup: ["ETCH"] },
+    // W3_01은 met_seq가 2개라 2행이지만 1매다. EQA_1은 CVD 카드와 ETCH 카드에 모두 있다.
+    { line: "L", lotWf: "W1_01", eqpid: "EQA_1", prcGroup: ["CVD"] }, { line: "L", lotWf: "W2_01", eqpid: "EQA_2", prcGroup: ["CVD"] },
+    { line: "L", lotWf: "W3_01", eqpid: "EQA_2", prcGroup: ["CVD"], metSeq: "1" }, { line: "L", lotWf: "W3_01", eqpid: "EQA_2", prcGroup: ["CVD"], metSeq: "2" },
+    { line: "L", lotWf: "W4_01", eqpid: "EQB_1", prcGroup: ["ETCH"] }, { line: "L", lotWf: "W5_01", eqpid: "EQA10_1", prcGroup: ["ETCH"] },
+    { line: "L", lotWf: "W6_01", eqpid: "EQA_1", prcGroup: ["ETCH"] }, { line: "L", lotWf: "W7_01", eqpid: "", prcGroup: ["ETCH"] },
   ]
-  const daily = { days: ["d0", "d1", "d2"], rows: [[0, ["EQA_1", "EQA_2"]], [0, ["EQB_1"]], [2, ["EQB_1"]], [2, ["EQB_1"]], [1, ["EQA_2"]]] }
+  const daily = { days: ["d0", "d1", "d2"], rows: [[0, ["EQA_1", "EQA_2"], "CVD"], [0, ["EQB_1"], "ETCH"], [2, ["EQB_1"], "ETCH"], [2, ["EQB_1"], "ETCH"], [1, ["EQA_2"], "CVD"]] }
   const groups = dailyHistoryGroups(wafers, daily)
-  assert.deepEqual(groups.prc, [{ key: "ETCH", counts: [1, 0, 2], current: 2, total: 3 }, { key: "CVD", counts: [1, 1, 0], current: 3, total: 2 }])
-  assert.deepEqual(groups.eqp.map((item) => [item.key, item.counts, item.current]), [["EQB", [1, 0, 2], 1], ["EQA10", [0, 0, 0], 1], ["EQA", [1, 1, 0], 3]])
-  assert.deepEqual(groups.chamber.map((item) => [item.key, item.counts, item.current]), [["EQB_1", [1, 0, 2], 1], ["EQA10_1", [0, 0, 0], 1], ["EQA_2", [1, 1, 0], 2], ["EQA_1", [1, 0, 0], 1]])
+  // ETCH 카드에 EQA_1이 있어도 CVD 이력은 ETCH 줄에 세지 않는다.
+  assert.deepEqual(groups.prc, [{ key: "ETCH", counts: [1, 0, 2], current: 3, total: 3 }, { key: "CVD", counts: [1, 1, 0], current: 3, total: 2 }])
+  assert.deepEqual(groups.eqp.map((item) => [item.key, item.counts, item.current]), [["EQB", [1, 0, 2], 1], ["EQA10", [0, 0, 0], 1], ["EQA", [1, 1, 0], 4]])
+  assert.deepEqual(groups.chamber.map((item) => [item.key, item.counts, item.current]), [["EQB_1", [1, 0, 2], 1], ["EQA10_1", [0, 0, 0], 1], ["EQA_2", [1, 1, 0], 2], ["EQA_1", [1, 0, 0], 2]])
   assert.deepEqual([0, 1, 2, 3, 4].map((count) => dailyLevel(count, 4)), [0, 1, 2, 3, 4])
   assert.equal(dailyLevel(1, 10), 1)
   assert.equal(dailyLevel(3, 0), 0)

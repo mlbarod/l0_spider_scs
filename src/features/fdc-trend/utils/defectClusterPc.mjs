@@ -135,8 +135,9 @@ export function clusterLabel(cluster, language = "ko") {
 }
 
 // 필터 아래 "과거 7일 Daily 이상건수" 격자: PRC_Group별, EQP별, 챔버(EQPID)별 일자별 건수.
-// daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치, 겹치는 챔버 eqpid 목록]] }).
-// 묶음 하나에 챔버가 여러 개면 이력 행이 그 중 하나라도 겹칠 때 한 번만 센다. current = 최신 결과(현재 wafer map)의 그 묶음 wafer 수.
+// daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치, 겹치는 챔버 eqpid 목록, PRC_Group]] }). 이력 행 1개 = 이상 wafer 1매.
+// PRC는 이력 wafer 자신의 PRC_Group(화면 PRC 카드와 같은 "ETCH,CVD" 묶음 이름)으로 센다.
+// EQP·챔버는 묶음 안 챔버 중 하나라도 겹칠 때 한 번만 센다. current = 최신 결과(현재 wafer map)의 그 묶음 wafer 매수(line + lot_wf 기준, met_seq가 여러 개여도 1매).
 // PRC는 과거 7일 합계가 많은 순(같으면 이름 순), EQP·챔버는 이름(EQP 텍스트) 내림차순이다.
 // 결과 = { prc, eqp, chamber } 각각 [{ key, counts: [일자별 건수], current, total }]
 export function dailyHistoryGroups(wafers, daily) {
@@ -144,10 +145,10 @@ export function dailyHistoryGroups(wafers, daily) {
   const rows = daily?.rows || []
   const groups = { prc: new Map(), eqp: new Map(), chamber: new Map() }
   const add = (map, key, wafer) => {
-    if (!map.has(key)) map.set(key, { eqpids: new Set(), current: 0 })
+    if (!map.has(key)) map.set(key, { eqpids: new Set(), current: new Set() })
     const group = map.get(key)
     group.eqpids.add(wafer.eqpid)
-    group.current += 1
+    group.current.add(`${wafer.line}\u0000${wafer.lotWf}`)
   }
   for (const wafer of wafers) {
     if (!wafer.eqpid) continue
@@ -157,12 +158,14 @@ export function dailyHistoryGroups(wafers, daily) {
   }
   const byName = (a, b) => b.key.localeCompare(a.key, undefined, { numeric: true })
   const byTotal = (a, b) => b.total - a.total || a.key.localeCompare(b.key, undefined, { numeric: true })
-  const count = (map, compare) => [...map].map(([key, { eqpids, current }]) => {
+  const count = (map, compare, matches) => [...map].map(([key, { eqpids, current }]) => {
     const counts = new Array(days).fill(0)
-    for (const [day, matched] of rows) if (day >= 0 && day < days && matched.some((eqpid) => eqpids.has(eqpid))) counts[day] += 1
-    return { key, counts, current, total: counts.reduce((sum, value) => sum + value, 0) }
+    for (const row of rows) if (row[0] >= 0 && row[0] < days && matches(row, key, eqpids)) counts[row[0]] += 1
+    return { key, counts, current: current.size, total: counts.reduce((sum, value) => sum + value, 0) }
   }).sort(compare)
-  return { prc: count(groups.prc, byTotal), eqp: count(groups.eqp, byName), chamber: count(groups.chamber, byName) }
+  const byChamber = ([, matched], key, eqpids) => matched.some((eqpid) => eqpids.has(eqpid))
+  const byPrc = ([, , prc], key) => (prc || NO_VALUE) === key
+  return { prc: count(groups.prc, byTotal, byPrc), eqp: count(groups.eqp, byName, byChamber), chamber: count(groups.chamber, byName, byChamber) }
 }
 
 // 격자 칸 색 단계(0 = 없음, 1~4 = 그 열의 최대 건수 대비 비율)

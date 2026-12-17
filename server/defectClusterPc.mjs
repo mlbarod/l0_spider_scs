@@ -158,7 +158,8 @@ export function historyCounts(historyRows, wafers) {
 }
 
 // 필터 아래 일자별 격자용 과거 이력: days = 이력 기간 날짜(오래된 날부터, historySnapshots와 같은 기간),
-// rows = 이력 행마다 [days 위치, 겹치는 화면 챔버 eqpid 목록]. 챔버 기준은 historyCounts와 같아 챔버별 합계가 history 건수와 같다.
+// rows = 이력 wafer마다 [days 위치, 겹치는 화면 챔버 eqpid 목록, 그 wafer의 PRC_Group("ETCH,CVD"처럼 화면 PRC 묶음 이름)].
+// 날짜는 wafer의 설비 진행일(tkoutTime)이다. 진행시간을 읽지 못한 wafer는 결과 폴더 날짜를 쓰고, 기간 밖 날짜는 격자에 넣지 않는다.
 export function historyDaily(historyRows, wafers, now = new Date()) {
   const days = Array.from({ length: HISTORY_DAYS }, (_, index) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - HISTORY_DAYS + index)))
   const chambers = new Map()
@@ -168,9 +169,9 @@ export function historyDaily(historyRows, wafers, now = new Date()) {
   }
   const rows = []
   for (const row of historyRows) {
-    const day = days.indexOf(text(row.snapshot).slice(0, 10))
+    const day = days.indexOf((text(row.tkoutTime) || text(row.snapshot)).slice(0, 10))
     const eqpids = [...chambers].filter(([eqpid, line]) => row.line === line && sameChamber(row.eqpid, eqpid)).map(([eqpid]) => eqpid)
-    if (day >= 0 && eqpids.length) rows.push([day, eqpids])
+    if (day >= 0 && eqpids.length) rows.push([day, eqpids, (row.prcGroup || []).join(",") || NO_VALUE])
   }
   return { days, rows }
 }
@@ -354,7 +355,8 @@ export function createClusterPcService({ readList: readListFile = readList, read
 
   // related(행)에 해당하는 과거 이력을 최근 결과부터 정렬하고, 같은 감지(lot_wf + 설비 진행시간)를 한 번만 남긴다.
   // historyRows: 미리 읽기 시작한 과거 이력 행(없으면 여기서 읽는다)
-  async function relatedHistory(config, data, related, known, historyRows = loadHistory(config, data.snapshot)) {
+  // allTimes: 일자별 격자처럼 모든 이력 행의 설비 진행시간이 필요하면 true(중복이 아닌 행도 원본 파일에서 읽는다)
+  async function relatedHistory(config, data, related, known, historyRows = loadHistory(config, data.snapshot), allTimes = false) {
     const compare = (a, b) => a.localeCompare(b, undefined, { numeric: true })
     const history = (await historyRows).filter(related)
       .sort((a, b) => compare(b.snapshot, a.snapshot) || compare(a.lotWf, b.lotWf))
@@ -365,7 +367,7 @@ export function createClusterPcService({ readList: readListFile = readList, read
     const seen = new Map()
     for (const row of [...history, ...current]) seen.set(waferId(row), (seen.get(waferId(row)) || 0) + 1)
     const repeated = (rows) => rows.filter((row) => seen.get(waferId(row)) > 1)
-    const repeatedHistory = repeated(history)
+    const repeatedHistory = allTimes ? history : repeated(history)
     const [timed, currentRows] = await Promise.all([withTkout(repeatedHistory, config.rawRoots), withTkout(repeated(current), config.rawRoots, known)])
     const timedByRow = new Map(repeatedHistory.map((row, index) => [row, timed[index]]))
     return uniqueHistoryRows(history.map((row) => timedByRow.get(row) || row), currentRows)
@@ -447,8 +449,11 @@ export function createClusterPcService({ readList: readListFile = readList, read
     const chambers = [...new Map(wafers.filter((wafer) => text(wafer.eqpid)).map((wafer) => [`${wafer.line}\u0000${wafer.eqpid}`, wafer])).values()]
     const related = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
     const known = new Map(shown.map((row, index) => [row, wafers[index].tkoutTime || ""]))
-    const history = await relatedHistory(config, data, related, known, historyRows)
-    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(history, wafers), historyDaily: historyDaily(history, wafers, now()) }
+    const history = await relatedHistory(config, data, related, known, historyRows, true)
+    // Daily 격자 칸에는 화면에 나온 최신 결과 wafer도 설비 진행일로 함께 센다(met_seq가 여러 개인 wafer는 line + lot_wf + 진행시간으로 1매).
+    // 이력에서는 최신 결과에 있는 감지를 이미 뺐으므로 두 번 세지 않는다. 챔버 옆 "과거 7일내 이상건수"(history)는 지금처럼 과거 이력만 센다.
+    const latestRows = [...new Map(wafers.map((wafer) => [`${wafer.line}\u0000${wafer.lotWf}\u0000${wafer.tkoutTime || ""}`, { ...wafer, snapshot: data.snapshot }])).values()]
+    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(history, wafers), historyDaily: historyDaily([...history, ...latestRows], wafers, now()) }
   }
 }
 
