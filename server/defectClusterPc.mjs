@@ -157,23 +157,18 @@ export function historyCounts(historyRows, wafers) {
   return counts
 }
 
-// 필터 아래 일자별 격자용 과거 이력: days = 이력 기간 날짜(오래된 날부터, historySnapshots와 같은 기간),
-// rows = 이력 wafer마다 [days 위치, 겹치는 화면 챔버 eqpid 목록, 그 wafer의 PRC_Group("ETCH,CVD"처럼 화면 PRC 묶음 이름)].
-// 날짜는 wafer의 설비 진행일(tkoutTime)이다. 진행시간을 읽지 못한 wafer는 결과 폴더 날짜를 쓰고, 기간 밖 날짜는 격자에 넣지 않는다.
-export function historyDaily(historyRows, wafers, now = new Date()) {
+// 필터 아래 PRC_Group별 Daily 격자: days = 이력 기간 날짜(오래된 날부터, historySnapshots와 같은 기간),
+// rows = 이상 wafer마다 [days 위치, eqpid(챔버), PRC_Group("ETCH,CVD"처럼 화면 PRC 묶음 이름)]. eqpid가 빈 wafer는 넣지 않는다.
+// 날짜는 wafer의 설비 진행일(tkoutTime)이다. 진행시간을 읽지 못한 wafer는 결과 폴더 날짜를 쓴다.
+// 진행일이 기간 밖인 wafer도 days 위치 -1로 넣는다(그 챔버를 0건으로라도 화면 목록에 보여주기 위해).
+export function historyDaily(rows, now = new Date()) {
   const days = Array.from({ length: HISTORY_DAYS }, (_, index) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - HISTORY_DAYS + index)))
-  const chambers = new Map()
-  for (const wafer of wafers) {
-    const key = text(wafer.eqpid)
-    if (key && !chambers.has(key)) chambers.set(key, wafer.line)
+  return {
+    days,
+    rows: rows.filter((row) => text(row.eqpid)).map((row) => [
+      days.indexOf((text(row.tkoutTime) || text(row.snapshot)).slice(0, 10)), text(row.eqpid), (row.prcGroup || []).join(",") || NO_VALUE,
+    ]),
   }
-  const rows = []
-  for (const row of historyRows) {
-    const day = days.indexOf((text(row.tkoutTime) || text(row.snapshot)).slice(0, 10))
-    const eqpids = [...chambers].filter(([eqpid, line]) => row.line === line && sameChamber(row.eqpid, eqpid)).map(([eqpid]) => eqpid)
-    if (day >= 0 && eqpids.length) rows.push([day, eqpids, (row.prcGroup || []).join(",") || NO_VALUE])
-  }
-  return { days, rows }
 }
 
 // 배치 결과의 clusters 컬럼(JSON 문자열)을 화면 표시용으로 검증한다. 컬럼이 없거나(이전 결과) 깨졌으면 빈 배열.
@@ -447,13 +442,16 @@ export function createClusterPcService({ readList: readListFile = readList, read
     const wafers = await readWafers(shown, config.rawRoots)
     // history = { eqpid: 과거 7일 이상 wafer 수 }, historyDaily = 필터 아래 일자별 격자용 이력. 화면에 나온 챔버의 이력만 읽고, 이미 읽은 최신 결과 진행시간은 다시 읽지 않는다.
     const chambers = [...new Map(wafers.filter((wafer) => text(wafer.eqpid)).map((wafer) => [`${wafer.line}\u0000${wafer.eqpid}`, wafer])).values()]
-    const related = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
+    const shownChamber = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
+    // Daily 격자는 필터(Line·SDWT·PRC_Group) 범위의 과거 이력 전체를 쓴다(오늘 이상 wafer가 없는 챔버도 보여준다).
+    const inScope = (row) => selectRows([row], filters).length > 0
     const known = new Map(shown.map((row, index) => [row, wafers[index].tkoutTime || ""]))
-    const history = await relatedHistory(config, data, related, known, historyRows, true)
+    const history = await relatedHistory(config, data, (row) => shownChamber(row) || inScope(row), known, historyRows, true)
     // Daily 격자 칸에는 화면에 나온 최신 결과 wafer도 설비 진행일로 함께 센다(met_seq가 여러 개인 wafer는 line + lot_wf + 진행시간으로 1매).
-    // 이력에서는 최신 결과에 있는 감지를 이미 뺐으므로 두 번 세지 않는다. 챔버 옆 "과거 7일내 이상건수"(history)는 지금처럼 과거 이력만 센다.
+    // 이력에서는 최신 결과에 있는 감지를 이미 뺐으므로 두 번 세지 않는다. 챔버 옆 "과거 7일내 이상건수"(history)는 지금처럼 화면 챔버의 과거 이력만 센다.
     const latestRows = [...new Map(wafers.map((wafer) => [`${wafer.line}\u0000${wafer.lotWf}\u0000${wafer.tkoutTime || ""}`, { ...wafer, snapshot: data.snapshot }])).values()]
-    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(history, wafers), historyDaily: historyDaily([...history, ...latestRows], wafers, now()) }
+    const shownHistory = history.filter(shownChamber)
+    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(shownHistory, wafers), historyDaily: historyDaily([...history.filter(inScope), ...latestRows], now()) }
   }
 }
 

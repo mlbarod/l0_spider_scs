@@ -134,38 +134,38 @@ export function clusterLabel(cluster, language = "ko") {
   return `r ${cluster.r}mm · ${t.count(cluster.k)} · ${zone} ${t.ratio(cluster.zoneRatio.toFixed(1))}`
 }
 
-// 필터 아래 "과거 7일 Daily 이상건수" 격자: PRC_Group별, EQP별, 챔버(EQPID)별 일자별 건수.
-// daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치, 겹치는 챔버 eqpid 목록, PRC_Group]] }). 이력 행 1개 = 이상 wafer 1매.
-// PRC는 이력 wafer 자신의 PRC_Group(화면 PRC 카드와 같은 "ETCH,CVD" 묶음 이름)으로 센다.
-// EQP·챔버는 묶음 안 챔버 중 하나라도 겹칠 때 한 번만 센다. current = 최신 결과(현재 wafer map)의 그 묶음 wafer 매수(line + lot_wf 기준, met_seq가 여러 개여도 1매).
-// PRC는 과거 7일 합계가 많은 순(같으면 이름 순), EQP·챔버는 이름(EQP 텍스트) 내림차순이다.
-// 결과 = { prc, eqp, chamber } 각각 [{ key, counts: [일자별 건수], current, total }]
+// 필터 아래 "과거 7일 Daily 이상건수" 격자: PRC_Group별 카드 하나에 PRC 합계 줄, 그 안 EQP별·챔버(EQPID)별 일자별 이상 wafer 매수.
+// daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치(-1 = 기간 밖), eqpid, PRC_Group]] }). 행 1개 = 이상 wafer 1매.
+// 카드·EQP·챔버 목록은 daily 행과 최신 결과 wafer에 나온 것을 모두 쓴다(오늘 이상 wafer가 없어도 이력이 있으면 0건으로 보인다).
+// current = 최신 결과(현재 wafer map)의 그 묶음 wafer 매수(line + lot_wf 기준, met_seq가 여러 개여도 1매).
+// 카드는 과거 7일 합계 많은 순(같으면 이름 순), 카드 안 EQP·챔버는 이름(EQP 텍스트) 내림차순이다.
+// 결과 = [{ key: PRC, counts, current, total, eqps: [{ key, counts, current, total }], chambers: [...] }]
 export function dailyHistoryGroups(wafers, daily) {
   const days = daily?.days?.length || 0
-  const rows = daily?.rows || []
-  const groups = { prc: new Map(), eqp: new Map(), chamber: new Map() }
-  const add = (map, key, wafer) => {
-    if (!map.has(key)) map.set(key, { eqpids: new Set(), current: new Set() })
-    const group = map.get(key)
-    group.eqpids.add(wafer.eqpid)
-    group.current.add(`${wafer.line}\u0000${wafer.lotWf}`)
+  const cards = new Map()
+  const entry = (map, key) => {
+    if (!map.has(key)) map.set(key, { key, counts: new Array(days).fill(0), lots: new Set() })
+    return map.get(key)
+  }
+  const targets = (eqpid, prc) => {
+    if (!cards.has(prc)) cards.set(prc, { ...entry(new Map(), prc), eqps: new Map(), chambers: new Map() })
+    const card = cards.get(prc)
+    return [card, entry(card.eqps, splitEqpid(eqpid).eqp), entry(card.chambers, eqpid)]
+  }
+  for (const [day, eqpid, prc] of daily?.rows || []) {
+    if (!eqpid) continue
+    for (const item of targets(eqpid, prc || NO_VALUE)) if (day >= 0 && day < days) item.counts[day] += 1
   }
   for (const wafer of wafers) {
     if (!wafer.eqpid) continue
-    add(groups.prc, (wafer.prcGroup || []).join(",") || NO_VALUE, wafer)
-    add(groups.eqp, splitEqpid(wafer.eqpid).eqp, wafer)
-    add(groups.chamber, wafer.eqpid, wafer)
+    for (const item of targets(wafer.eqpid, (wafer.prcGroup || []).join(",") || NO_VALUE)) item.lots.add(`${wafer.line}\u0000${wafer.lotWf}`)
   }
+  const done = ({ key, counts, lots }) => ({ key, counts, current: lots.size, total: counts.reduce((sum, value) => sum + value, 0) })
   const byName = (a, b) => b.key.localeCompare(a.key, undefined, { numeric: true })
   const byTotal = (a, b) => b.total - a.total || a.key.localeCompare(b.key, undefined, { numeric: true })
-  const count = (map, compare, matches) => [...map].map(([key, { eqpids, current }]) => {
-    const counts = new Array(days).fill(0)
-    for (const row of rows) if (row[0] >= 0 && row[0] < days && matches(row, key, eqpids)) counts[row[0]] += 1
-    return { key, counts, current: current.size, total: counts.reduce((sum, value) => sum + value, 0) }
-  }).sort(compare)
-  const byChamber = ([, matched], key, eqpids) => matched.some((eqpid) => eqpids.has(eqpid))
-  const byPrc = ([, , prc], key) => (prc || NO_VALUE) === key
-  return { prc: count(groups.prc, byTotal, byPrc), eqp: count(groups.eqp, byName, byChamber), chamber: count(groups.chamber, byName, byChamber) }
+  return [...cards.values()].map((card) => ({
+    ...done(card), eqps: [...card.eqps.values()].map(done).sort(byName), chambers: [...card.chambers.values()].map(done).sort(byName),
+  })).sort(byTotal)
 }
 
 // 격자 칸 색 단계(0 = 없음, 1~4 = 그 열의 최대 건수 대비 비율)

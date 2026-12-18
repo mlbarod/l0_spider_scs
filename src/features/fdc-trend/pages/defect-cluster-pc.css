@@ -643,15 +643,40 @@
 .cluster-pc-daily-legend span:first-child { margin-right: 2px; }
 .cluster-pc-daily-legend span:last-child { margin-left: 2px; }
 
+/* PRC_Group별 카드: 맨 위 PRC 합계 줄, 아래 EQP별·Chamber별 2열 */
+.cluster-pc-daily-cards {
+  display: grid;
+  gap: 12px;
+  padding: 12px 20px 8px;
+}
+
+.cluster-pc-daily-prc {
+  padding: 10px 12px;
+  border: 1px solid var(--defect-border);
+  border-radius: 8px;
+}
+
+.cluster-pc-daily-prc-head {
+  max-width: calc(50% - 12px);
+  padding-bottom: 8px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--defect-border);
+}
+
+.cluster-pc-daily-prc-head .cluster-pc-daily-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
 .cluster-pc-daily-columns {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px 24px;
-  padding: 12px 20px 8px;
 }
 
 @media (max-width: 900px) {
   .cluster-pc-daily-columns { grid-template-columns: minmax(0, 1fr); }
+  .cluster-pc-daily-prc-head { max-width: none; }
 }
 
 .cluster-pc-daily-column h3 {
@@ -728,6 +753,9 @@
   box-shadow: 0 0 0 1.5px var(--defect-accent);
   cursor: pointer;
 }
+
+/* 최신 결과 0매 칸은 이동할 wafer map이 없어 누를 수 없다. */
+i.cluster-pc-daily-current { cursor: default; }
 
 .cluster-pc-daily-current:hover,
 .cluster-pc-daily-current:focus-visible {
