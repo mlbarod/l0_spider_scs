@@ -229,21 +229,25 @@ test("eqp 기준정보는 운영 parquet의 지정 컬럼만 projection한다", 
   assert.deepEqual(EQP_REFERENCE_COLUMNS, [
     "line_no",
     "fdc_model",
-    "main",
+    "eqpid",
     "disp_name",
-    "sdwt_prod",
-    "prc_group",
+    "sdwt_code",
+    "eqp_prc_group",
   ])
 })
 
-test("eqp 기준정보는 비필수 컬럼이 없어도 main과 prc_group으로 읽는다", () => {
-  assert.deepEqual(resolveEqpReferenceProjection(["main", "disp_name", "prc_group"]), {
-    joinColumn: "main",
-    columns: ["main", "disp_name", "prc_group"],
+test("eqp 기준정보는 비필수 컬럼이 없어도 eqpid와 eqp_prc_group으로 읽고, 이전 컬럼 이름(main, prc_group)만 있으면 거부한다", () => {
+  assert.deepEqual(resolveEqpReferenceProjection(["eqpid", "disp_name", "eqp_prc_group"]), {
+    joinColumn: "eqpid",
+    columns: ["eqpid", "disp_name", "eqp_prc_group"],
   })
   assert.throws(
-    () => resolveEqpReferenceProjection(["disp_name", "prc_group"]),
-    /main and prc_group/,
+    () => resolveEqpReferenceProjection(["disp_name", "eqp_prc_group"]),
+    /eqpid and eqp_prc_group/,
+  )
+  assert.throws(
+    () => resolveEqpReferenceProjection(["main", "disp_name", "sdwt_prod", "prc_group"]),
+    /eqpid and eqp_prc_group/,
   )
 })
 

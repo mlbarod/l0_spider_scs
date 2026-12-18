@@ -11,14 +11,21 @@ import { compressors } from "hyparquet-compressors"
 import { SPIDER_DATA_PATH_TEMPLATES } from "../src/config/spiderDataPaths.mjs"
 import { getLruEntry, setLruEntry } from "./boundedCache.mjs"
 
+// erdtsum_info 원본 컬럼 이름이다(2026-12-18 변경: main -> eqpid, sdwt_prod -> sdwt_code, prc_group -> eqp_prc_group).
 export const EQP_REFERENCE_COLUMNS = Object.freeze([
   "line_no",
   "fdc_model",
-  "main",
+  "eqpid",
   "disp_name",
-  "sdwt_prod",
-  "prc_group",
+  "sdwt_code",
+  "eqp_prc_group",
 ])
+// 읽은 행은 기존 이름(main, sdwt_prod, prc_group)으로 바꿔 돌려준다. 앱 안의 용도와 API 응답 필드는 그대로다.
+export const EQP_REFERENCE_ROW_KEYS = Object.freeze({
+  eqpid: "main",
+  sdwt_code: "sdwt_prod",
+  eqp_prc_group: "prc_group",
+})
 
 const EQP_REFERENCE_PATH = process.env.SCS_EQP_REFERENCE_PATH
   ?? SPIDER_DATA_PATH_TEMPLATES.eqpReference
@@ -71,11 +78,11 @@ export function createEqpReferencePrcGroupResolver(referenceRows) {
 
 export function resolveEqpReferenceProjection(schemaColumns) {
   const availableColumns = new Set(schemaColumns)
-  if (!availableColumns.has("main") || !availableColumns.has("prc_group")) {
-    throw new Error("The eqp reference data requires main and prc_group columns.")
+  if (!availableColumns.has("eqpid") || !availableColumns.has("eqp_prc_group")) {
+    throw new Error("The eqp reference data requires eqpid and eqp_prc_group columns.")
   }
   return {
-    joinColumn: "main",
+    joinColumn: "eqpid",
     columns: EQP_REFERENCE_COLUMNS.filter((column) => availableColumns.has(column)),
   }
 }
@@ -106,7 +113,7 @@ export async function readEqpReferenceRows(filePath = EQP_REFERENCE_PATH) {
     columns: projection.columns,
     compressors,
   })).map((row) => Object.fromEntries(projection.columns.map((column) => [
-    column,
+    EQP_REFERENCE_ROW_KEYS[column] ?? column,
     normalizeText(row[column]),
   ])))
   setLruEntry(

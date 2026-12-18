@@ -551,7 +551,7 @@ export async function handleSelfEquipmentDataRequest(req, res, url) {
     if (error?.dataSource === "eqp-reference") {
       sendJson(res, 500, createSafeApiError({
         code: "EQP_REFERENCE_LOAD_FAILED",
-        message: "Unable to load the eqp reference file. Check the file path and the main and prc_group columns.",
+        message: "Unable to load the eqp reference file. Check the file path and the eqpid and eqp_prc_group columns.",
         scope: "self-equipment-eqp-reference",
       }))
       return
