@@ -134,12 +134,12 @@ export function clusterLabel(cluster, language = "ko") {
   return `r ${cluster.r}mm · ${t.count(cluster.k)} · ${zone} ${t.ratio(cluster.zoneRatio.toFixed(1))}`
 }
 
-// 필터 아래 "과거 7일 Daily 이상건수" 격자: PRC_Group별 카드 하나에 PRC 합계 줄, 그 안 EQP별·챔버(EQPID)별 일자별 이상 wafer 매수.
+// 필터 아래 "과거 7일 Daily 이상건수" 격자: PRC_Group별 합계 줄과 그 안 EQP별 일자별 이상 wafer 매수.
 // daily = 서버 maps 응답의 historyDaily({ days, rows: [[days 위치(-1 = 기간 밖), eqpid, PRC_Group]] }). 행 1개 = 이상 wafer 1매.
-// 카드·EQP·챔버 목록은 daily 행과 최신 결과 wafer에 나온 것을 모두 쓴다(오늘 이상 wafer가 없어도 이력이 있으면 0건으로 보인다).
+// PRC·EQP 목록은 daily 행과 최신 결과 wafer에 나온 것을 모두 쓴다(오늘 이상 wafer가 없어도 이력이 있으면 0건으로 보인다).
 // current = 최신 결과(현재 wafer map)의 그 묶음 wafer 매수(line + lot_wf 기준, met_seq가 여러 개여도 1매).
-// 카드는 과거 7일 합계 많은 순(같으면 이름 순), 카드 안 EQP·챔버는 이름(EQP 텍스트) 내림차순이다.
-// 결과 = [{ key: PRC, counts, current, total, eqps: [{ key, counts, current, total }], chambers: [...] }]
+// PRC는 과거 7일 합계 많은 순(같으면 이름 순), PRC 안 EQP는 이름(EQP 텍스트) 내림차순이다.
+// 결과 = [{ key: PRC, counts, current, total, eqps: [{ key, counts, current, total }] }]
 export function dailyHistoryGroups(wafers, daily) {
   const days = daily?.days?.length || 0
   const cards = new Map()
@@ -148,9 +148,9 @@ export function dailyHistoryGroups(wafers, daily) {
     return map.get(key)
   }
   const targets = (eqpid, prc) => {
-    if (!cards.has(prc)) cards.set(prc, { ...entry(new Map(), prc), eqps: new Map(), chambers: new Map() })
+    if (!cards.has(prc)) cards.set(prc, { ...entry(new Map(), prc), eqps: new Map() })
     const card = cards.get(prc)
-    return [card, entry(card.eqps, splitEqpid(eqpid).eqp), entry(card.chambers, eqpid)]
+    return [card, entry(card.eqps, splitEqpid(eqpid).eqp)]
   }
   for (const [day, eqpid, prc] of daily?.rows || []) {
     if (!eqpid) continue
@@ -164,7 +164,7 @@ export function dailyHistoryGroups(wafers, daily) {
   const byName = (a, b) => b.key.localeCompare(a.key, undefined, { numeric: true })
   const byTotal = (a, b) => b.total - a.total || a.key.localeCompare(b.key, undefined, { numeric: true })
   return [...cards.values()].map((card) => ({
-    ...done(card), eqps: [...card.eqps.values()].map(done).sort(byName), chambers: [...card.chambers.values()].map(done).sort(byName),
+    ...done(card), eqps: [...card.eqps.values()].map(done).sort(byName),
   })).sort(byTotal)
 }
 

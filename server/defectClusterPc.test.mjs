@@ -471,7 +471,7 @@ test("일자별 이력은 설비 진행일(없으면 결과 폴더 날짜) 위�
   assert.deepEqual(daily.rows, [[4, "EQ_1", "CVD"], [0, "EQ_1,EQ_2", "ETCH,CVD"], [-1, "EQ_1", "CVD"], [1, "EQ_2", NO_VALUE]])
 })
 
-test("Daily 격자는 PRC_Group별 카드 안에 EQP·챔버를 묶고, 오늘 이상 wafer가 없는 챔버도 0매로 보여준다", () => {
+test("Daily 격자는 PRC_Group별로 EQP를 묶고, 오늘 이상 wafer가 없는 EQP도 0매로 보여준다", () => {
   const wafers = [
     // W3_01은 met_seq가 2개라 2행이지만 1매다. EQA_1은 CVD 카드와 ETCH 카드에 모두 있다.
     { line: "L", lotWf: "W1_01", eqpid: "EQA_1", prcGroup: ["CVD"] }, { line: "L", lotWf: "W2_01", eqpid: "EQA_2", prcGroup: ["CVD"] },
@@ -489,9 +489,8 @@ test("Daily 격자는 PRC_Group별 카드 안에 EQP·챔버를 묶고, 오늘 �
   assert.deepEqual(cards.map((card) => [card.key, card.counts, card.current, card.total]), [["ETCH", [1, 1, 2], 2, 4], ["CVD", [1, 1, 0], 3, 2]])
   const [etch, cvd] = cards
   assert.deepEqual(etch.eqps.map((item) => [item.key, item.counts, item.current]), [["EQC", [0, 1, 0], 0], ["EQB", [1, 0, 2], 1], ["EQA", [0, 0, 0], 1]])
-  assert.deepEqual(etch.chambers.map((item) => [item.key, item.counts, item.current]), [["EQC_1", [0, 1, 0], 0], ["EQB_1", [1, 0, 2], 1], ["EQA_1", [0, 0, 0], 1]])
   assert.deepEqual(cvd.eqps.map((item) => [item.key, item.counts, item.current]), [["EQD", [0, 0, 0], 0], ["EQA", [1, 1, 0], 3]])
-  assert.deepEqual(cvd.chambers.map((item) => [item.key, item.counts, item.current]), [["EQD_1", [0, 0, 0], 0], ["EQA_2", [0, 1, 0], 2], ["EQA_1", [1, 0, 0], 1]])
+  assert.equal(Object.hasOwn(cvd, "chambers"), false)
   assert.deepEqual([0, 1, 2, 3, 4].map((count) => dailyLevel(count, 4)), [0, 1, 2, 3, 4])
   assert.equal(dailyLevel(1, 10), 1)
   assert.equal(dailyLevel(3, 0), 0)
