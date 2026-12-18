@@ -20,11 +20,13 @@ import { assertKnownMappingLineSdwt, readLineMapping } from "./mappingConfig.mjs
 import { createSafeApiError } from "./safeApiError.mjs"
 import {
   EQP_REFERENCE_COLUMNS,
+  createEqpReferenceChannelResolver,
   createEqpReferencePrcGroupResolver,
   readEqpReferenceRows,
   resolveEqpReferenceProjection,
 } from "./eqpReference.mjs"
 import { excludeSensorRows, readSensorExclusionConfig } from "./sensorExclusionConfig.mjs"
+import { normalizeEqpChKey } from "../src/features/fdc-trend/utils/myEqpReferenceMatching.mjs"
 import {
   SELF_SKIP_LIST_PATH_SDWT,
   listPassHistoryRecords,
@@ -131,17 +133,27 @@ export function getTeamErdEqpJoinKey(value) {
   return normalizeTextValue(value).replace(/\.png$/i, "").split("-", 1)[0]
 }
 
+// PRC Group은 eqp와 같은 기준정보 eqp_ch(챔버 단위)로 먼저 정하고, eqp_ch가 기준정보에 없으면 eqp의 첫 하이픈 앞 값(eqp_id)으로 정한다.
+// eqp_ch = 맞은 기준정보 eqp_ch 값(없으면 빈 값). EQP 필터 목록과 선택에 쓴다.
 export function joinTeamErdRowsWithEqpReference(rows, referenceRows) {
   const resolvePrcGroup = createEqpReferencePrcGroupResolver(referenceRows)
+  const resolveChannel = createEqpReferenceChannelResolver(referenceRows)
 
-  return rows.map((row) => ({
-    ...row,
-    prc_group: resolvePrcGroup({
-      sdwt: row.sdwt,
-      main: getTeamErdEqpJoinKey(row.eqp),
-    }),
-  }))
+  return rows.map((row) => {
+    const channel = resolveChannel({ sdwt: row.sdwt, eqp: row.eqp })
+    return {
+      ...row,
+      eqp_ch: channel?.eqpCh ?? "",
+      prc_group: channel ? channel.prcGroup : resolvePrcGroup({
+        sdwt: row.sdwt,
+        main: getTeamErdEqpJoinKey(row.eqp),
+      }),
+    }
+  })
 }
+
+// EQP 필터 값: 기준정보 eqp_ch(없으면 원래 eqp). 선택값 비교는 .png·대소문자·구분자를 무시한다(이전 eqp 값으로 온 선택도 맞춘다).
+const eqpChannelOf = (row) => row.eqp_ch || row.eqp
 
 function normalizeSkipEqp(value) {
   return String(value ?? "").trim().replace(/\.png$/i, "")
@@ -406,19 +418,18 @@ export function buildSelfEquipmentPayload(rows, filters) {
     : selectedDesc
     ? baseRows.filter((row) => row.recipe_id === selectedDesc)
     : []
-  const eqpChannels = sortByRowCount(aggregateBy(stepRows, "eqp", (eqpCh, eqpChRows) => ({
+  const eqpChannels = sortByRowCount(aggregateBy(stepRows.map((row) => ({ row, eqpCh: eqpChannelOf(row) })), "eqpCh", (eqpCh, items) => ({
     eqpCh,
-    rowCount: eqpChRows.length,
+    rowCount: items.length,
   })), "eqpCh")
+  const requestedEqpChKey = normalizeEqpChKey(filters.eqpCh)
   const selectedEqpCh = filters.eqpCh === ALL_EQP_CHANNELS && eqpChannels.length > 0
     ? ALL_EQP_CHANNELS
-    : eqpChannels.some((item) => item.eqpCh === filters.eqpCh)
-    ? filters.eqpCh
-    : ""
+    : (requestedEqpChKey && eqpChannels.find((item) => normalizeEqpChKey(item.eqpCh) === requestedEqpChKey)?.eqpCh) || ""
   const eqpChannelRows = selectedEqpCh === ALL_EQP_CHANNELS
-    ? stepRows.filter((row) => row.eqp && matchesFilterSearch(String(row.eqp).replace(/\.png$/i, ""), search.eqpCh))
+    ? stepRows.filter((row) => eqpChannelOf(row) && matchesFilterSearch(String(eqpChannelOf(row)).replace(/\.png$/i, ""), search.eqpCh))
     : selectedEqpCh
-    ? stepRows.filter((row) => row.eqp === selectedEqpCh)
+    ? stepRows.filter((row) => normalizeEqpChKey(eqpChannelOf(row)) === requestedEqpChKey)
     : []
   const sensors = sortByRowCount(aggregateBy(eqpChannelRows, "sensor", (sensor, sensorRows) => ({
     sensor,
@@ -551,7 +562,7 @@ export async function handleSelfEquipmentDataRequest(req, res, url) {
     if (error?.dataSource === "eqp-reference") {
       sendJson(res, 500, createSafeApiError({
         code: "EQP_REFERENCE_LOAD_FAILED",
-        message: "Unable to load the eqp reference file. Check the file path and the eqpid and eqp_prc_group columns.",
+        message: "Unable to load the eqp reference file. Check the file path and the eqp_id and prc_group columns.",
         scope: "self-equipment-eqp-reference",
       }))
       return

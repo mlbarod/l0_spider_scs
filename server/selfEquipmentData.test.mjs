@@ -229,26 +229,66 @@ test("eqp 기준정보는 운영 parquet의 지정 컬럼만 projection한다", 
   assert.deepEqual(EQP_REFERENCE_COLUMNS, [
     "line_no",
     "fdc_model",
-    "eqpid",
+    "eqp_id",
     "disp_name",
-    "sdwt_code",
-    "eqp_prc_group",
+    "sdwt_prod",
+    "prc_group",
+    "eqp_ch",
   ])
 })
 
-test("eqp 기준정보는 비필수 컬럼이 없어도 eqpid와 eqp_prc_group으로 읽고, 이전 컬럼 이름(main, prc_group)만 있으면 거부한다", () => {
-  assert.deepEqual(resolveEqpReferenceProjection(["eqpid", "disp_name", "eqp_prc_group"]), {
-    joinColumn: "eqpid",
-    columns: ["eqpid", "disp_name", "eqp_prc_group"],
+test("eqp 기준정보는 비필수 컬럼이 없어도 eqp_id와 prc_group으로 읽고, 이전 컬럼 이름(main, eqpid)만 있으면 거부한다", () => {
+  assert.deepEqual(resolveEqpReferenceProjection(["eqp_id", "disp_name", "prc_group"]), {
+    joinColumn: "eqp_id",
+    columns: ["eqp_id", "disp_name", "prc_group"],
   })
   assert.throws(
-    () => resolveEqpReferenceProjection(["disp_name", "eqp_prc_group"]),
-    /eqpid and eqp_prc_group/,
+    () => resolveEqpReferenceProjection(["disp_name", "prc_group"]),
+    /eqp_id and prc_group/,
   )
   assert.throws(
     () => resolveEqpReferenceProjection(["main", "disp_name", "sdwt_prod", "prc_group"]),
-    /eqpid and eqp_prc_group/,
+    /eqp_id and prc_group/,
   )
+  assert.throws(
+    () => resolveEqpReferenceProjection(["eqpid", "sdwt_code", "eqp_prc_group"]),
+    /eqp_id and prc_group/,
+  )
+})
+
+test("PRC_Group은 eqp와 같은 eqp_ch(챔버 단위)로 먼저 정하고, eqp_ch가 없으면 eqp_id(main)로 정한다", () => {
+  const rows = joinTeamErdRowsWithEqpReference([
+    createRow({ eqp: "EQP01-CH1.png" }),
+    createRow({ eqp: "eqp01_ch2.png" }),
+    createRow({ eqp: "EQP01-CH3.png" }),
+    createRow({ eqp: "EQP02-CH1.png" }),
+  ], [
+    // 같은 설비 EQP01의 챔버가 서로 다른 PRC_Group이라 main 기준으로는 정할 수 없다.
+    { sdwt_prod: "SDWT-1", main: "EQP01", prc_group: "ETCH", eqp_ch: "EQP01_CH1" },
+    { sdwt_prod: "SDWT-1", main: "EQP01", prc_group: "CLEAN", eqp_ch: "EQP01_CH2" },
+    { sdwt_prod: "SDWT-1", main: "EQP02", prc_group: "CVD", eqp_ch: "" },
+  ])
+
+  assert.deepEqual(rows.map((row) => [row.eqp_ch, row.prc_group]), [["EQP01_CH1", "ETCH"], ["EQP01_CH2", "CLEAN"], ["", ""], ["", "CVD"]])
+})
+
+test("EQP 필터는 선택한 PRC_Group의 이상건수가 있는 eqp_ch를 보여주고, 이전 eqp 값으로 온 선택도 같은 eqp_ch로 맞춘다", () => {
+  const base = { line_rev: "P1L", sdwt: "SDWT-1", priority: "A", recipe_id: "R", sensor: "TEMP", step: "10@MAIN", file_path: "/synthetic" }
+  const rows = [
+    { ...base, prc_group: "ETCH", eqp: "EQP01-CH1.png", eqp_ch: "EQP01_CH1" },
+    { ...base, prc_group: "ETCH", eqp: "EQP01-CH1.png", eqp_ch: "EQP01_CH1", sensor: "PRESSURE" },
+    { ...base, prc_group: "ETCH", eqp: "EQP03-CH1.png", eqp_ch: "" },
+    { ...base, prc_group: "CLEAN", eqp: "EQP01-CH2.png", eqp_ch: "EQP01_CH2" },
+  ]
+  const filters = { line: "P1L", sdwt: "SDWT-1", priorities: ["A"], prcGroup: "ETCH", eqpCh: "", sensor: "ALL", chStep: "ALL" }
+  // eqp_ch가 기준정보에 없는 eqp는 원래 eqp 값으로 보여준다.
+  assert.deepEqual(buildSelfEquipmentPayload(rows, filters).eqpChannels, [{ eqpCh: "EQP01_CH1", rowCount: 2 }, { eqpCh: "EQP03-CH1.png", rowCount: 1 }])
+  for (const eqpCh of ["EQP01_CH1", "EQP01-CH1.png"]) {
+    const result = buildSelfEquipmentPayload(rows, { ...filters, eqpCh })
+    assert.equal(result.filters.eqpCh, "EQP01_CH1")
+    assert.deepEqual(result.sensors.map((item) => item.sensor).sort(), ["PRESSURE", "TEMP"])
+  }
+  assert.equal(buildSelfEquipmentPayload(rows, { ...filters, eqpCh: "EQP01_CH2" }).filters.eqpCh, "")
 })
 
 test("경로 테이블 eqp의 첫 하이픈 앞 값을 eqp 기준정보 main과 결합한다", () => {

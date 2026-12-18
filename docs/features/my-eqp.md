@@ -14,7 +14,7 @@
 
 ## 기준정보와 저장
 
-기준정보 API는 자설비 이상감지와 동일한 `eqpReference.mjs`를 통해 `/appdata/abnormal_trend/pic/erdtsum_info.parque` 파일을 읽는다. `SCS_EQP_REFERENCE_PATH`가 설정되면 해당 경로를 사용하며, `.parque` 파일이 없으면 `.parquet` 확장자를 확인한다. 파일에서는 `eqpid`, `disp_name`, `sdwt_code`, `eqp_prc_group` 컬럼을 읽는다(2026-12-18 원본 컬럼 이름 변경: `main`→`eqpid`, `sdwt_prod`→`sdwt_code`, `prc_group`→`eqp_prc_group`). API 응답 필드 이름은 그대로 `main`, `disp_name`, `sdwt_prod`, `prc_group`이며, 각각 `eqpid`, `disp_name`, `sdwt_code`, `eqp_prc_group` 값이다. API는 이 네 값을 반환하고 네 값이 모두 있는 행만 등록 후보로 사용한다. `chamber_mapping` 조회 및 `fdc_bin_prop` 필터는 사용하지 않는다. EQP 값은 `main_disp_name`으로 저장한다. SDWT는 화면 표시값으로 저장하고 조회할 때 mapping의 경로 코드로 연결한다. 설비 매칭은 원본과 동일하게 PNG 확장자·구분자·대소문자를 정규화한다. 저장 시 등록 후보 검증도 같은 파일을 사용한다.
+기준정보 API는 자설비 이상감지와 동일한 `eqpReference.mjs`를 통해 `/appdata/abnormal_trend/pic/erdtsum_info.parque` 파일을 읽는다. `SCS_EQP_REFERENCE_PATH`가 설정되면 해당 경로를 사용하며, `.parque` 파일이 없으면 `.parquet` 확장자를 확인한다. 파일에서는 `eqp_id`, `disp_name`, `sdwt_prod`, `prc_group`, `eqp_ch` 컬럼을 읽는다(2026-12-18 원본 컬럼 이름 변경: `main`→`eqp_id`, `eqp_ch` 추가). API 응답 필드는 `main`(`eqp_id` 값), `disp_name`, `sdwt_prod`, `prc_group`, `eqp_ch`이며, `main`, `sdwt_prod`, `prc_group`, `eqp_ch`가 모두 있는 행만 등록 후보로 사용한다. `chamber_mapping` 조회 및 `fdc_bin_prop` 필터는 사용하지 않는다. EQP 필터는 선택한 SDWT·PRC Group에 속한 `eqp_ch` 값을 보여주고, EQP 값은 `eqp_ch`로 저장한다(2026-12-18 이전 등록은 `main_disp_name` 값이며, 조회 때 구분자를 무시하고 비교하므로 그대로 맞춰진다). SDWT는 화면 표시값으로 저장하고 조회할 때 mapping의 경로 코드로 연결한다. 설비 매칭은 원본과 동일하게 PNG 확장자·구분자·대소문자를 정규화한다. 저장 시 등록 후보 검증도 같은 파일을 사용한다.
 
 SCS 차트 조회에는 기존 eqp reference 파일과 team ERD index를 사용한다. 원본 서비스의 SSO 대신 현재 SCS의 서버 IP→knox_id 매핑을 사용한다. 본인 인증·프록시 관련 한계는 [사용자 식별](current-user.md)을 따른다. 삭제 시 body의 knoxId/knoxIds는 신뢰하지 않는다.
 

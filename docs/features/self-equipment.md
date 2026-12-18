@@ -39,7 +39,7 @@ MY EQP 등록·조회와 `/api/my-eqp-*`, `myeqp_regist`를 지원한다. 등록
 - 조회 API는 선택적으로 `{prcGroup|eqpCh|sensor|chStep}Search`와 같은 키의 `SearchMode`(`include`/`exclude`)를 받는다. 해당 필터가 `ALL`일 때만 적용하며 기존 단일값·직접 링크 동작은 유지한다. 동일성 조회는 `prcGroup` 대신 `stepSeq`를 사용한다.
 
 - `/api/self-equipment-data`의 기본 조건은 `line`, `pathSdwt`, `sdwt`이며 `priority`, `prcGroup`, `eqpCh`, `sensor`, `chStep`을 선택적으로 전달한다. `prcGroup=ALL`은 현재 Line·분임조·Grade 범위의 전체 그룹을 조회한다. 기존 API의 `desc` 조건도 호환을 위해 유지한다.
-- 화면의 PRC_Group은 분임조별 경로 테이블의 `sdwt`, `eqp`와 EQP 기준정보의 `sdwt_prod`, `main`을 결합해 얻은 `prc_group`을 사용한다. `eqp`는 첫 `-` 앞 값을 `main`과 비교한다. SDWT 기준정보가 없는 구형 축약 데이터에서는 `main`이 하나의 `prc_group`으로만 해석될 때에만 기존 EQP 단독 결합을 적용한다.
+- 화면의 PRC_Group은 먼저 경로 테이블의 `sdwt`, `eqp`와 EQP 기준정보의 `sdwt_prod`, `eqp_ch`(챔버 단위, `.png`·대소문자·구분자 무시)를 결합해 얻은 `prc_group`을 사용한다(2026-12-18). `eqp_ch`가 기준정보에 없으면 아래처럼 `sdwt_prod`, `main`(`eqp_id`)을 결합한다. EQP 필터는 선택한 PRC_Group에서 이상건수가 있는 행의 기준정보 `eqp_ch` 값을 보여주고(기준정보에 `eqp_ch`가 없는 행은 원래 `eqp` 값), 이전 `eqp` 값으로 온 선택도 같은 `eqp_ch`로 맞춘다. 그 다음은 기존 `main` 결합 규칙이다: `eqp`는 첫 `-` 앞 값을 `main`과 비교한다. SDWT 기준정보가 없는 구형 축약 데이터에서는 `main`이 하나의 `prc_group`으로만 해석될 때에만 기존 EQP 단독 결합을 적용한다.
 - 일반 자설비와 SKIP LIST 모두 같은 `prc_group` 기준으로 이후 `eqp_ch`, `sensor`, `ch_step` 후보를 제한한다.
 - chart 요청은 `path`, `eqp`, `sensor`, `chStep`과 선택적인 `ver`, `latestDate`, `line`, `pathSdwt`를 전달한다.
 - 이미지 경로, directory 경로와 직접 `data.parquet` 경로의 기존 변환 규칙을 보존한다.
@@ -75,7 +75,7 @@ MY EQP 등록·조회와 `/api/my-eqp-*`, `myeqp_regist`를 지원한다. 등록
 | `latest_date` 결정 및 대시보드 세부 파일 | `{latest_date}` | `/appdata/abnormal_trend/pic/path_xian/{latest_date}` | `{latest_date}` |
 | 최신 자설비 index | `{latest_date}` | `/appdata/abnormal_trend/pic/path_xian/{latest_date}` | `ver` 포함; 현재 일반 자설비 필터에서는 사용하지 않음 |
 | 분임조별 ERD 이상감지 경로 테이블 | `df_path.parquet` | `/appdata/abnormal_trend/pic/path_xian/{line}/{sdwt}/df_path.parquet` | 원본 `sdwt`, `desc`, `ver`, `recipe_id`, `priority`, `sensor`, `step`, `eqp`, `file_path`, `line_rev`, `status`, `reason`; EQP 기준정보 결합 후 `prc_group` 추가 |
-| eqp 기준정보 | `erdtsum_info.parque` | `/appdata/abnormal_trend/pic/erdtsum_info.parque` (`.parque`가 없으면 같은 위치의 `.parquet` 호환) | `line_no`, `fdc_model`, `eqpid`, `disp_name`, `sdwt_code`, `eqp_prc_group`(필수: `eqpid`, `eqp_prc_group`); 기본 결합 키는 `sdwt_code` + `eqpid`. 2026-12-18 원본 컬럼 이름 변경(`main`→`eqpid`, `sdwt_prod`→`sdwt_code`, `prc_group`→`eqp_prc_group`), 읽은 뒤 앱 안에서는 이전 이름(`main`, `sdwt_prod`, `prc_group`)으로 쓴다 |
+| eqp 기준정보 | `erdtsum_info.parque` | `/appdata/abnormal_trend/pic/erdtsum_info.parque` (`.parque`가 없으면 같은 위치의 `.parquet` 호환) | `line_no`, `fdc_model`, `eqp_id`, `disp_name`, `sdwt_prod`, `prc_group`, `eqp_ch`(필수: `eqp_id`, `prc_group`); 결합 키는 `sdwt_prod` + `eqp_ch`, 없으면 `sdwt_prod` + `eqp_id`. 2026-12-18 원본 컬럼 이름 변경(`main`→`eqp_id`, `eqp_ch` 추가), 읽은 뒤 앱 안에서는 `eqp_id`를 이전 이름 `main`으로 쓴다 |
 | 자설비 이상감지 단일설비 데이터 | `data.parquet` | `file_path`가 `{eqp}.png`이면 같은 디렉터리의 `data.parquet`; 디렉터리이면 하위 `data.parquet`; 이미 `data.parquet`이면 그대로 사용 | 선택적 `ver`가 있으면 정확히 일치하는 row 우선·단일값 file-scope fallback, 없으면 선택 경로에 한정된 파일로 처리; `act_time` (x축), 실제 schema의 `{sensor}_{ch_step}` 우선·`{sensor}*{ch_step}` 호환 (y축), `eqp_cb` 또는 `eqp` (차트별 EQP 필터), 선택적 hover 컬럼 |
 | 자설비 이상감지 동일성 데이터 | `data.parquet` | 위와 같은 `file_path` 변환으로 선택한 `data.parquet` | 위와 같은 선택적 `ver` 규칙, `act_time` (x축), 실제 schema의 `{sensor}_{ch_step}` 우선·`{sensor}*{ch_step}` 호환 (y축), `eqp_cb` (series), 선택적 hover 컬럼 |
 | EQP 변경점 이력 | `{eqp}.parquet` | 선택한 `data.parquet`와 같은 디렉터리의 `{eqp}.parquet` | `date` (세로 점선 위치), `work_type` (점선 라벨), `ctttm_url`, `desc` |

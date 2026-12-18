@@ -18,7 +18,8 @@ export function normalizeMyEqpReferenceRows(rows) {
     disp_name: String(row?.disp_name ?? "").trim(),
     sdwt_prod: String(row?.sdwt_prod ?? "").trim(),
     prc_group: String(row?.prc_group ?? "").trim(),
-  })).filter((row) => row.main && row.disp_name && row.sdwt_prod && row.prc_group)
+    eqp_ch: String(row?.eqp_ch ?? "").trim(),
+  })).filter((row) => row.main && row.sdwt_prod && row.prc_group && row.eqp_ch)
 }
 
 export async function readMyEqpReferenceRows(filePath) {

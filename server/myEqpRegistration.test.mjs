@@ -182,7 +182,8 @@ function request(method, body, headers = {}) {
 const dependencies = {
   mappingReader: async () => syntheticMapping,
   resolveUser: async () => ({ knoxId: "owner" }),
-  referenceReader: async () => [{ main: "EQP01", disp_name: "A", sdwt_prod: "TEAM_A", prc_group: "ETCH" }],
+  // EQP 후보는 eqp_ch 값이다(main_disp_name이 아니다).
+  referenceReader: async () => [{ main: "EQP01", disp_name: "X", sdwt_prod: "TEAM_A", prc_group: "ETCH", eqp_ch: "EQP01_A" }],
 }
 
 test("표시 SDWT로 등록하고 수신인별 저장하며 삭제는 본인 ID로 고정한다", async () => {

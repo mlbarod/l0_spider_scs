@@ -371,7 +371,7 @@ export function MyEqpRegistrationPage({ embedded = false }) {
     const seen = new Set()
     return sdwtReferenceRows
       .filter((row) => row.prc_group === activePrcGroup)
-      .map((row) => ({ ...row, label: `${row.main}_${row.disp_name}` }))
+      .map((row) => ({ ...row, label: row.eqp_ch }))
       .filter((row) => {
         if (seen.has(row.label)) return false
         seen.add(row.label)

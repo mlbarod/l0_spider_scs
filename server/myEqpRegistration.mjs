@@ -299,7 +299,7 @@ export async function handleMyEqpRegistrationRequest(
         && (mapping.sdwt_mapping[key] ?? key) === payload.sdwt),
     ])
     const allowedEqps = new Set(referenceRows.filter(row => row.prc_group === payload.prcGroup)
-      .map(row => `${row.main}_${row.disp_name}`))
+      .map(row => row.eqp_ch))
     if (payload.eqps.some(eqp => !allowedEqps.has(eqp))) throw new TypeError("The selected EQP does not match the reference data.")
     const result = await runHelper("insert", payload)
     sendJson(res, 200, { ...result, knoxId: userId, knoxIds: payload.knoxIds })

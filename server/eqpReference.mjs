@@ -9,22 +9,22 @@ import {
 import { compressors } from "hyparquet-compressors"
 
 import { SPIDER_DATA_PATH_TEMPLATES } from "../src/config/spiderDataPaths.mjs"
+import { normalizeEqpChKey } from "../src/features/fdc-trend/utils/myEqpReferenceMatching.mjs"
 import { getLruEntry, setLruEntry } from "./boundedCache.mjs"
 
-// erdtsum_info 원본 컬럼 이름이다(2026-12-18 변경: main -> eqpid, sdwt_prod -> sdwt_code, prc_group -> eqp_prc_group).
+// erdtsum_info 원본 컬럼 이름이다(2026-12-18 변경: main -> eqp_id, eqp_ch 추가). eqp_ch = 설비+챔버(예: EQP01-CH1).
 export const EQP_REFERENCE_COLUMNS = Object.freeze([
   "line_no",
   "fdc_model",
-  "eqpid",
+  "eqp_id",
   "disp_name",
-  "sdwt_code",
-  "eqp_prc_group",
+  "sdwt_prod",
+  "prc_group",
+  "eqp_ch",
 ])
-// 읽은 행은 기존 이름(main, sdwt_prod, prc_group)으로 바꿔 돌려준다. 앱 안의 용도와 API 응답 필드는 그대로다.
+// 읽은 행은 기존 이름(main)으로 바꿔 돌려준다. 앱 안의 용도와 API 응답 필드는 그대로다.
 export const EQP_REFERENCE_ROW_KEYS = Object.freeze({
-  eqpid: "main",
-  sdwt_code: "sdwt_prod",
-  eqp_prc_group: "prc_group",
+  eqp_id: "main",
 })
 
 const EQP_REFERENCE_PATH = process.env.SCS_EQP_REFERENCE_PATH
@@ -76,13 +76,47 @@ export function createEqpReferencePrcGroupResolver(referenceRows) {
   }
 }
 
+// 이상감지 데이터 eqp(예: "EQP01-CH1.png")와 같은 eqp_ch(normalizeEqpChKey 기준)를 찾아 { eqpCh, prcGroup }을 돌려준다.
+// SDWT + eqp_ch가 같은 행을 먼저 쓰고, 그 eqp_ch가 어느 SDWT에도 묶여 있지 않을 때만 eqp_ch만으로 찾는다(PRC Group resolver와 같은 규칙).
+// prcGroup은 하나로 정해질 때만 값이 있다. 기준정보에 없는 eqp면 null(호출한 쪽이 eqp_id 기준으로 찾는다).
+export function createEqpReferenceChannelResolver(referenceRows) {
+  const bySdwtCh = new Map()
+  const byCh = new Map()
+  const sdwtScopedChs = new Set()
+  const add = (map, key, row) => {
+    const entry = map.get(key) ?? { labels: new Set(), groups: new Set() }
+    entry.labels.add(row.eqpCh)
+    entry.groups.add(row.prcGroup)
+    map.set(key, entry)
+  }
+
+  referenceRows.forEach((source) => {
+    const row = { eqpCh: normalizeText(source.eqp_ch), prcGroup: normalizeText(source.prc_group) }
+    const key = normalizeEqpChKey(row.eqpCh)
+    if (!key || !row.prcGroup) return
+    add(byCh, key, row)
+    const sdwt = normalizeText(source.sdwt_prod)
+    if (!sdwt) return
+    sdwtScopedChs.add(key)
+    add(bySdwtCh, buildSdwtEqpKey(sdwt, key), row)
+  })
+
+  return ({ sdwt, eqp }) => {
+    const key = normalizeEqpChKey(eqp)
+    if (!key) return null
+    const entry = bySdwtCh.get(buildSdwtEqpKey(sdwt, key)) ?? (sdwtScopedChs.has(key) ? null : byCh.get(key))
+    if (!entry) return null
+    return { eqpCh: [...entry.labels].sort()[0], prcGroup: getOnlyValue(entry.groups) }
+  }
+}
+
 export function resolveEqpReferenceProjection(schemaColumns) {
   const availableColumns = new Set(schemaColumns)
-  if (!availableColumns.has("eqpid") || !availableColumns.has("eqp_prc_group")) {
-    throw new Error("The eqp reference data requires eqpid and eqp_prc_group columns.")
+  if (!availableColumns.has("eqp_id") || !availableColumns.has("prc_group")) {
+    throw new Error("The eqp reference data requires eqp_id and prc_group columns.")
   }
   return {
-    joinColumn: "eqpid",
+    joinColumn: "eqp_id",
     columns: EQP_REFERENCE_COLUMNS.filter((column) => availableColumns.has(column)),
   }
 }
