@@ -643,29 +643,73 @@
 .cluster-pc-daily-legend span:first-child { margin-right: 2px; }
 .cluster-pc-daily-legend span:last-child { margin-left: 2px; }
 
-/* PRC_Group별 카드: 맨 위 PRC 합계 줄, 아래 EQP별·Chamber별 2열 */
+/* PRC_Group 줄 목록. 줄을 펼치면 아래에 EQP별·Chamber별 2열이 나온다. */
 .cluster-pc-daily-cards {
-  display: grid;
-  gap: 12px;
-  padding: 12px 20px 8px;
+  padding: 8px 20px 12px;
 }
 
 .cluster-pc-daily-prc {
-  padding: 10px 12px;
-  border: 1px solid var(--defect-border);
-  border-radius: 8px;
-}
-
-.cluster-pc-daily-prc-head {
-  max-width: calc(50% - 12px);
-  padding-bottom: 8px;
-  margin-bottom: 8px;
   border-bottom: 1px solid var(--defect-border);
 }
 
-.cluster-pc-daily-prc-head .cluster-pc-daily-label {
+.cluster-pc-daily-prc:last-child { border-bottom: 0; }
+
+.cluster-pc-daily-prc[data-open] { padding-bottom: 12px; }
+
+.cluster-pc-daily-prc-head {
+  max-width: calc(50% - 12px);
+  padding: 4px 0;
+}
+
+.cluster-pc-daily-prc-toggle {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px 2px 0;
+  border: 0;
+  background: none;
+  color: var(--defect-text);
   font-size: 13px;
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 폭이 좁으면 EQP·Chamber 개수 글자를 먼저 줄이고 PRC 이름은 남긴다. */
+.cluster-pc-daily-prc-toggle span,
+.cluster-pc-daily-prc-toggle small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluster-pc-daily-prc-toggle span { flex-shrink: 0; max-width: 100%; }
+
+.cluster-pc-daily-prc-toggle small {
+  min-width: 0;
+  color: var(--defect-secondary);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.cluster-pc-daily-prc-toggle svg {
+  flex-shrink: 0;
+  color: var(--defect-secondary);
+  transition: transform 0.15s;
+}
+
+.cluster-pc-daily-prc[data-open] .cluster-pc-daily-prc-toggle svg { transform: rotate(90deg); }
+
+.cluster-pc-daily-prc-toggle:hover span { color: var(--defect-accent); }
+
+.cluster-pc-daily-prc-toggle:focus-visible {
+  border-radius: 4px;
+  outline: 2px solid var(--defect-focus);
+}
+
+.cluster-pc-daily-prc .cluster-pc-daily-columns {
+  padding: 8px 0 0 20px;
 }
 
 .cluster-pc-daily-columns {
@@ -719,24 +763,6 @@
   color: var(--defect-secondary);
   font-size: 12px;
 }
-
-.cluster-pc-daily-toggle {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  width: 100%;
-  padding: 8px;
-  border: 0;
-  border-top: 1px solid var(--defect-border);
-  background: none;
-  color: var(--defect-accent);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.cluster-pc-daily-toggle:hover { background: var(--defect-muted); }
 
 /* 마지막 칸 = 최신 결과(현재 wafer map). 누르면 그 wafer map 위치로 이동한다. */
 .cluster-pc-daily-latest {

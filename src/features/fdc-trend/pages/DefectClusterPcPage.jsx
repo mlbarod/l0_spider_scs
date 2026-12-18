@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { toast } from "sonner"
-import { ArrowLeft, ArrowUp, BookOpen, ChevronDown, ChevronUp, LoaderCircle } from "lucide-react"
+import { ArrowLeft, ArrowUp, BookOpen, ChevronRight, LoaderCircle } from "lucide-react"
 import { Link } from "react-router-dom"
 
 import { Button } from "@/components/ui/button"
@@ -47,7 +47,7 @@ export const CLUSTER_PC_TEXT = {
     guide: "몰림PC 알고리즘 설명", guideDescription: "몰림PC 이상감지가 wafer를 판정하는 방법", guidePage: "/cluster-pc-algorithm.html",
     dailyTitle: "과거 7일 Daily 이상건수", dailyDescription: (start, end, latest) => `${start} ~ ${end} 설비 진행일별 이상 wafer 매수(최신 결과 포함) + 마지막 칸: 최신 결과(${latest}) · 선택한 Line·SDWT·PRC_Group의 최신·과거 7일 결과에 나온 EQP·Chamber 모두 표시 · 마지막 칸을 누르면 해당 wafer map으로 이동`,
     dailyEqp: "EQP별", dailyChamber: "Chamber별", dailyLess: "적음", dailyMore: "많음", dailyLegend: "색 진하기: PRC·EQP·Chamber별 최대 건수 대비",
-    dailyExpand: (count) => `펼치기 (PRC Group 전체 ${count}개)`, dailyCollapse: "접기", dailyEmpty: "표시할 항목이 없습니다.",
+    dailyPrcExpand: (label) => `${label} EQP·Chamber 펼치기`, dailyPrcCollapse: (label) => `${label} EQP·Chamber 접기`, dailyEmpty: "표시할 항목이 없습니다.",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}건`, dailyTotal: (label, count) => `${label} · 7일 합계 ${count.toLocaleString()}건`,
     dailyCurrent: (label, snapshot, count) => `${label} · 최신 결과 ${snapshot} · ${count.toLocaleString()}매 · 눌러서 wafer map으로 이동`,
     dailyNoCurrent: (label, snapshot) => `${label} · 최신 결과 ${snapshot} · 이상 wafer 없음`,
@@ -79,7 +79,7 @@ export const CLUSTER_PC_TEXT = {
     guide: "Clustered PC Algorithm Guide", guideDescription: "How Clustered PC Anomaly Detection judges wafers", guidePage: "/cluster-pc-algorithm.en.html",
     dailyTitle: "Daily anomalies in past 7 days", dailyDescription: (start, end, latest) => `${start} ~ ${end} anomalous wafers by process date (incl. latest results) + last column: latest results (${latest}) · All EQPs and chambers in the latest and past 7 days of results for the selected Line, SDWT and PRC_Group · Click the last column to go to the wafer maps`,
     dailyEqp: "By EQP", dailyChamber: "By Chamber", dailyLess: "Less", dailyMore: "More", dailyLegend: "Shade: relative to the highest count among PRCs, EQPs and chambers respectively",
-    dailyExpand: (count) => `Expand (${count} PRC Groups)`, dailyCollapse: "Collapse", dailyEmpty: "No items to show.",
+    dailyPrcExpand: (label) => `Expand ${label} EQPs and chambers`, dailyPrcCollapse: (label) => `Collapse ${label} EQPs and chambers`, dailyEmpty: "No items to show.",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}`, dailyTotal: (label, count) => `${label} · ${count.toLocaleString()} in 7 days`,
     dailyCurrent: (label, snapshot, count) => `${label} · Latest results ${snapshot} · ${count.toLocaleString()} wafers · Click to go to the wafer maps`,
     dailyNoCurrent: (label, snapshot) => `${label} · Latest results ${snapshot} · No anomalous wafers`,
@@ -111,7 +111,7 @@ export const CLUSTER_PC_TEXT = {
     guide: "聚集PC算法说明", guideDescription: "聚集PC异常检测如何判定晶圆", guidePage: "/cluster-pc-algorithm.zh-CN.html",
     dailyTitle: "过去7天每日异常数", dailyDescription: (start, end, latest) => `${start} ~ ${end} 按设备进行日的异常晶圆数（含最新结果）+ 最后一列：最新结果（${latest}）· 显示所选 Line、SDWT、PRC_Group 在最新及过去7天结果中出现的全部 EQP 和 Chamber · 点击最后一列跳转到对应晶圆 map`,
     dailyEqp: "按EQP", dailyChamber: "按Chamber", dailyLess: "少", dailyMore: "多", dailyLegend: "颜色深浅：分别相对于 PRC、EQP、Chamber 的最大数",
-    dailyExpand: (count) => `展开（共 ${count} 个 PRC Group）`, dailyCollapse: "收起", dailyEmpty: "没有可显示的项目。",
+    dailyPrcExpand: (label) => `展开 ${label} 的 EQP·Chamber`, dailyPrcCollapse: (label) => `收起 ${label} 的 EQP·Chamber`, dailyEmpty: "没有可显示的项目。",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}件`, dailyTotal: (label, count) => `${label} · 7天合计 ${count.toLocaleString()}件`,
     dailyCurrent: (label, snapshot, count) => `${label} · 最新结果 ${snapshot} · ${count.toLocaleString()} 片 · 点击跳转到晶圆 map`,
     dailyNoCurrent: (label, snapshot) => `${label} · 最新结果 ${snapshot} · 无异常晶圆`,
@@ -272,14 +272,19 @@ function HistoryDialog({ snapshot, target, onClose, t, language }) {
   </Dialog>
 }
 
-// 필터 아래 과거 7일 Daily 이상건수 격자(GitHub commit 격자 방식). PRC_Group별 카드 하나에 PRC 합계 줄과 EQP별·Chamber별 2열.
+// 필터 아래 과거 7일 Daily 이상건수 격자(GitHub commit 격자 방식). 처음에는 PRC_Group별 합계 줄만 보여주고,
+// PRC_Group 줄마다 펼치면 그 PRC_Group의 EQP별·Chamber별 2열이 나온다(필터를 바꿔 새 결과를 받으면 모두 접는다).
 // 과거 7일 칸 뒤 마지막 칸은 최신 결과(현재 wafer map) 매수이고, 누르면 onSelect(종류, 키)로 그 wafer map 위치로 이동한다(0매면 누를 수 없다).
-// 접힌 상태에서는 앞쪽 DAILY_PREVIEW개 PRC 카드만 보여주고, 펼치면 모두 보여준다. 카드 안 EQP·Chamber는 모두 보여준다.
-const DAILY_PREVIEW = 3
 const DAILY_LEVELS = [0, 1, 2, 3, 4]
 
 function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
-  const [expanded, setExpanded] = useState(false)
+  const [open, setOpen] = useState(() => new Set())
+  useEffect(() => { setOpen(new Set()) }, [daily])
+  const toggle = (key) => setOpen((previous) => {
+    const next = new Set(previous)
+    if (!next.delete(key)) next.add(key)
+    return next
+  })
   const cards = useMemo(() => dailyHistoryGroups(wafers, daily), [wafers, daily])
   const days = daily.days
   // 색 진하기는 PRC 줄, EQP 줄, Chamber 줄끼리 각각 최대 건수 대비다.
@@ -288,8 +293,9 @@ function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
   const dayHeader = <div className="cluster-pc-daily-row cluster-pc-daily-days" aria-hidden="true">
     <span />{days.map((day) => <span key={day} title={day}>{day.slice(8)}</span>)}<span className="cluster-pc-daily-latest" title={snapshot}>{snapshot.slice(8, 10)}</span>
   </div>
-  const row = (kind, item, label) => <div key={item.key} className="cluster-pc-daily-row">
-    <span className="cluster-pc-daily-label" title={t.dailyTotal(label, item.total)}>{label}</span>
+  // labelNode: 이름 칸 대신 그릴 요소(PRC 줄의 펼치기 버튼)
+  const row = (kind, item, label, labelNode) => <div key={item.key} className="cluster-pc-daily-row">
+    {labelNode ?? <span className="cluster-pc-daily-label" title={t.dailyTotal(label, item.total)}>{label}</span>}
     {item.counts.map((count, index) => <i key={days[index]} role="img" data-level={dailyLevel(count, max[kind])}
       aria-label={t.dailyCell(label, days[index], count)} title={t.dailyCell(label, days[index], count)} />)}
     {item.current > 0
@@ -304,26 +310,30 @@ function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
         <span>{t.dailyLess}</span>{DAILY_LEVELS.map((level) => <i key={level} data-level={level} aria-hidden="true" />)}<span>{t.dailyMore}</span>
       </div>
     </div>
-    <div id="cluster-pc-daily-cards" className="cluster-pc-daily-cards">
+    <div className="cluster-pc-daily-cards">
       {!cards.length && <p className="cluster-pc-daily-empty">{t.dailyEmpty}</p>}
-      {(expanded ? cards : cards.slice(0, DAILY_PREVIEW)).map((card) => {
+      {cards.length > 0 && <div className="cluster-pc-daily-prc-head">{dayHeader}</div>}
+      {cards.map((card, index) => {
         const prc = displayValue(card.key, t)
-        return <div key={card.key} role="group" aria-label={`PRC_Group ${prc}`} className="cluster-pc-daily-prc">
-          <div className="cluster-pc-daily-prc-head">{dayHeader}{row("prc", card, prc)}</div>
-          <div className="cluster-pc-daily-columns">
+        const expanded = open.has(card.key)
+        const id = `cluster-pc-daily-prc-${index}`
+        const toggleLabel = expanded ? t.dailyPrcCollapse(prc) : t.dailyPrcExpand(prc)
+        return <div key={card.key} role="group" aria-label={`PRC_Group ${prc}`} className="cluster-pc-daily-prc" data-open={expanded || undefined}>
+          <div className="cluster-pc-daily-prc-head">{row("prc", card, prc,
+            <button type="button" className="cluster-pc-daily-prc-toggle" aria-expanded={expanded} aria-controls={id} aria-label={toggleLabel} title={`${toggleLabel} · ${t.dailyTotal(prc, card.total)}`} onClick={() => toggle(card.key)}>
+              <ChevronRight aria-hidden="true" className="size-4" /><span>{prc}</span><small>{card.eqps.length} EQP · {card.chambers.length} Chamber</small>
+            </button>)}</div>
+          {expanded && <div id={id} className="cluster-pc-daily-columns">
             {[["eqp", t.dailyEqp, card.eqps], ["chamber", t.dailyChamber, card.chambers]].map(([kind, title, items]) =>
               <div key={kind} role="group" aria-label={`${prc} ${title}`} className="cluster-pc-daily-column">
                 <h3>{title}</h3>
                 {dayHeader}
                 {items.map((item) => row(kind, item, item.key))}
               </div>)}
-          </div>
+          </div>}
         </div>
       })}
     </div>
-    {cards.length > DAILY_PREVIEW && <button type="button" className="cluster-pc-daily-toggle" aria-expanded={expanded} aria-controls="cluster-pc-daily-cards" onClick={() => setExpanded((value) => !value)}>
-      {expanded ? <><ChevronUp aria-hidden="true" className="size-4" />{t.dailyCollapse}</> : <><ChevronDown aria-hidden="true" className="size-4" />{t.dailyExpand(cards.length)}</>}
-    </button>}
   </section>
 }
 
