@@ -9,9 +9,10 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useLanguage } from "@/i18n"
 
-import { fetchDefectFilters, fetchDefectFile, saveDefectClickHistory } from "../api/defectSpiderApi"
+import { fetchDefectDates, fetchDefectFilters, fetchDefectFile, saveDefectClickHistory } from "../api/defectSpiderApi"
 import { fetchLineMapping } from "../api/mappingConfigApi"
 import { isLineMappingQueryReady } from "../api/mappingContract.mjs"
+import { DefectDatePicker } from "../components/DefectDatePicker"
 import { DefectScatterChart } from "../components/DefectScatterChart"
 import { defectChartTitle } from "../utils/defectScatter.mjs"
 import { formatLineDisplayName } from "../utils/lineDisplay.mjs"
@@ -42,10 +43,10 @@ const CLICK_HISTORY_ERROR = {
   "zh-CN": "无法保存 Defect 点击记录。",
 }
 
-function DefectGroupCharts({ line, pathSdwt, sdwtLabel, step, prcGroup, onChartDraw }) {
-  const selection = { line, pathSdwt, step, prcGroup, mainSeq: null, metSeq: null }
+function DefectGroupCharts({ line, pathSdwt, sdwtLabel, step, date, prcGroup, onChartDraw }) {
+  const selection = { line, pathSdwt, step, date, prcGroup, mainSeq: null, metSeq: null }
   const filesQuery = useQuery({
-    queryKey: ["defect-filters", step, line, pathSdwt, prcGroup, null, null],
+    queryKey: ["defect-filters", step, line, pathSdwt, prcGroup, null, null, date],
     queryFn: ({ signal }) => fetchDefectFilters({ ...selection, signal }),
   })
   return (
@@ -157,6 +158,8 @@ const DEFECT_STEPS = [
 export function DefectSpiderPage() {
   const pageRef = useRef(null)
   const [selectedStep, setSelectedStep] = useState("")
+  // 조회 날짜("YYYY-MM-DD"). 빈 값이면 오늘 폴더다.
+  const [selectedDate, setSelectedDate] = useState("")
   const [selectedLine, setSelectedLine] = useState("")
   const [selectedTeam, setSelectedTeam] = useState("")
   const [selectedGroup, setSelectedGroup] = useState(null)
@@ -179,10 +182,16 @@ export function DefectSpiderPage() {
     ? selectedTeam
     : (teams[0]?.value ?? "")
   const filtersQuery = useQuery({
-    queryKey: ["defect-filters", selectedStep, activeLine, activeTeam],
-    queryFn: ({ signal }) => fetchDefectFilters({ line: activeLine, pathSdwt: activeTeam, step: selectedStep, signal }),
+    // 날짜를 고르지 않은 기본 조회는 useAppPrefetch와 같은 키를 쓴다.
+    queryKey: ["defect-filters", selectedStep, activeLine, activeTeam, ...(selectedDate ? [selectedDate] : [])],
+    queryFn: ({ signal }) => fetchDefectFilters({ line: activeLine, pathSdwt: activeTeam, step: selectedStep, date: selectedDate, signal }),
     enabled: Boolean(activeLine && activeTeam),
   })
+  const datesQuery = useQuery({
+    queryKey: ["defect-dates", selectedStep],
+    queryFn: ({ signal }) => fetchDefectDates({ step: selectedStep, signal }),
+  })
+  const viewDate = selectedDate || defectListDate(filtersQuery.data?.source_path).slice(0, 10)
   const groups = filtersQuery.isSuccess ? filtersQuery.data.filters.prc_group ?? [] : []
   const activeGroup = groups.includes(selectedGroup) ? selectedGroup : null
   const visibleGroups = activeGroup === null ? groups : [activeGroup]
@@ -190,7 +199,7 @@ export function DefectSpiderPage() {
   const recordedDrawing = useRef("")
   const clickHistoryError = useRef("")
   clickHistoryError.current = CLICK_HISTORY_ERROR[language] ?? CLICK_HISTORY_ERROR.ko
-  const drawingKey = JSON.stringify([selectedStep, activeLine, activeTeam, activeGroup, viewVersion])
+  const drawingKey = JSON.stringify([selectedStep, selectedDate, activeLine, activeTeam, activeGroup, viewVersion])
   const onChartDraw = useCallback(() => {
     if (!activeLine || !activeTeam || recordedDrawing.current === drawingKey) return
     recordedDrawing.current = drawingKey
@@ -208,7 +217,16 @@ export function DefectSpiderPage() {
       <header className="shrink-0 border-b bg-card px-6 py-3">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Defect SPIDER</h1>
+            <div className="flex items-center gap-3">
+              <h1 className="text-lg font-semibold tracking-tight">Defect SPIDER</h1>
+              {/* 날짜를 바꾸면 그 날짜에 있는 PRC Group부터 다시 고른다(Line·SDWT는 기준정보라 그대로 둔다). */}
+              <DefectDatePicker value={viewDate} dates={datesQuery.data ?? []} disabled={!datesQuery.isSuccess}
+                onSelect={(date) => {
+                  setSelectedDate(date)
+                  setSelectedGroup(null)
+                  setViewVersion((version) => version + 1)
+                }} />
+            </div>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Select Line Name, SDWT, and PRC Group to view charts for each main_seq and met_seq.
             </p>
@@ -227,6 +245,7 @@ export function DefectSpiderPage() {
           <DefectFilterRow title="Step Type" options={DEFECT_STEPS} selected={selectedStep}
             onSelect={(step) => {
               setSelectedStep(step)
+              setSelectedDate("")
               setSelectedGroup(null)
               setViewVersion((version) => version + 1)
             }} />
@@ -260,6 +279,12 @@ export function DefectSpiderPage() {
             <Button type="button" size="sm" variant="outline" disabled={filtersQuery.isFetching} onClick={() => filtersQuery.refetch()}>Retry</Button>
           </div>
         ) : null}
+        {datesQuery.isError ? (
+          <div className="flex items-center justify-between gap-3 border-t px-6 py-2 text-xs text-destructive" role="alert">
+            <span>{datesQuery.error.message}</span>
+            <Button type="button" size="sm" variant="outline" disabled={datesQuery.isFetching} onClick={() => datesQuery.refetch()}>Retry</Button>
+          </div>
+        ) : null}
         {mappingQuery.isError ? (
           <div className="flex items-center justify-between gap-3 border-t px-6 py-2 text-xs text-destructive" role="alert">
             <span>Reference mapping error: {mappingQuery.error.message}</span>
@@ -279,8 +304,8 @@ export function DefectSpiderPage() {
           {visibleGroups.length ? (
             <div className="space-y-6 p-4">
               {visibleGroups.map((prcGroup) => (
-                <DefectGroupCharts key={JSON.stringify([selectedStep, activeLine, activeTeam, prcGroup])}
-                  line={activeLine} pathSdwt={activeTeam} sdwtLabel={sdwtMapping[activeTeam] ?? activeTeam} step={selectedStep} prcGroup={prcGroup} onChartDraw={onChartDraw} />
+                <DefectGroupCharts key={JSON.stringify([selectedStep, selectedDate, activeLine, activeTeam, prcGroup])}
+                  line={activeLine} pathSdwt={activeTeam} sdwtLabel={sdwtMapping[activeTeam] ?? activeTeam} step={selectedStep} date={selectedDate} prcGroup={prcGroup} onChartDraw={onChartDraw} />
               ))}
             </div>
           ) : (

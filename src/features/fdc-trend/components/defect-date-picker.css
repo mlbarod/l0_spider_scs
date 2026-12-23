@@ -1,0 +1,78 @@
+/* Defect SPIDER 조회 날짜 달력 (l0_spider defect-list.css의 달력 부분) */
+.defect-date-panel {
+  --defect-date-accent: #0066cc;
+}
+
+/* 마지막 달의 빈 칸(다음 달 날짜)이 있어도 요일 열이 어긋나지 않게 칸 폭을 고정한다. */
+.defect-date-panel [role="gridcell"] {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+
+.defect-date-panel [data-slot="button"],
+.defect-date-panel [data-slot="button"]:hover {
+  position: relative;
+  width: 100%;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1d1d1f;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.defect-date-panel [data-slot="button"]:disabled {
+  color: #c7c7cc;
+  cursor: not-allowed;
+  opacity: 1;
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"] {
+  background: color-mix(in srgb, var(--defect-date-accent) 10%, transparent);
+  color: var(--defect-date-accent);
+  font-weight: 700;
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"]:hover {
+  background: color-mix(in srgb, var(--defect-date-accent) 20%, transparent);
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"]::after,
+.defect-date-legend > span {
+  width: 4px;
+  height: 4px;
+  border-radius: 9999px;
+  background: var(--defect-date-accent);
+  content: "";
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"]::after {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"][data-selected-single="true"] {
+  background: var(--defect-date-accent);
+  color: #ffffff;
+}
+
+.defect-date-panel .defect-date-has-data [data-slot="button"][data-selected-single="true"]::after {
+  background: #ffffff;
+}
+
+.defect-date-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.defect-date-legend > span {
+  display: inline-block;
+  flex: none;
+}

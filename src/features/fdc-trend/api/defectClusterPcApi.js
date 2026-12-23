@@ -22,6 +22,8 @@ export const fetchClusterPcCatalog = (signal) => get("catalog", {}, signal)
 export const fetchClusterPcMaps = (snapshot, filters, page, signal) => get("maps", { snapshot, ...filters, page }, signal)
 // 챔버(eqpid)의 과거 7일 몰림 wafer map(최신 결과 제외)
 export const fetchClusterPcHistory = (snapshot, line, eqpid, signal) => get("history", { snapshot, line, eqpid }, signal)
+// Daily 격자 과거 칸 1개의 wafer map. page = 격자를 받은 maps 페이지, cell = { day: "YYYY-MM-DD", prc: PRC 줄 이름, eqp: EQP 줄 이름(PRC 줄 칸이면 빈 값) }
+export const fetchClusterPcDaily = (snapshot, filters, page, { day, prc, eqp = "" }, signal) => get("daily", { snapshot, ...filters, page, day, prc, ...(eqp ? { eqp } : {}) }, signal)
 
 // verdict: "correct"(몰림PC 맞음) | "wrong"(몰림PC 아님). remove = true면 저장된 그 판정을 지운다(같은 버튼을 다시 누른 경우).
 export async function saveClusterPcFeedback({ snapshot, wafer, verdict, remove = false }) {

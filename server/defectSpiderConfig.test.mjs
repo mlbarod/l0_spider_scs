@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import test from "node:test"
-import { DEFECT_DEPO_FAIL_LIST_ROOT, DEFECT_FAIL_LIST_ROOT, getDefectFailListPath, resolveDefectFailListPath } from "./defectSpiderConfig.mjs"
+import { DEFECT_DEPO_FAIL_LIST_ROOT, DEFECT_FAIL_LIST_ROOT, getDefectFailListPath, listDefectDates, resolveDefectFailListPath } from "./defectSpiderConfig.mjs"
 
 const entry = (name, directory = true) => ({ name, isDirectory: () => directory })
 const now = new Date("2026-10-30T15:01:00Z") // 한국시간 10월 31일 00:01
@@ -48,4 +48,29 @@ test("DEPO후 스탭은 fail_list_all_depo_scs 루트를, 그 외 값은 기존 
   await getDefectFailListPath("L1", { now, readDirectory })
   await getDefectFailListPath("L1", { now, readDirectory, step: "unknown" })
   assert.deepEqual(roots, [DEFECT_DEPO_FAIL_LIST_ROOT, DEFECT_FAIL_LIST_ROOT, DEFECT_FAIL_LIST_ROOT])
+})
+
+test("과거 날짜는 최신 날짜부터 3개월 이내에서 결과 파일이 있는 가장 늦은 폴더를 쓴다", async () => {
+  const names = ["2026-12-22 06:00", "2026-12-21 06:00", "2026-12-20 06:00", "2026-12-20 : 14:30", "2026-12-20 18:00", "2026-09-21 09:00", "2026-09-20 09:00", "2026-12-19"]
+  // 12-22 폴더와 12-20 18:00 폴더에는 결과 파일이 아직 없다.
+  const missing = ["2026-12-22 06:00", "2026-12-20 18:00"]
+  const roots = []
+  const options = {
+    now: new Date("2026-12-23T03:00:00Z"),
+    readDirectory: async (root) => { roots.push(root); return names.map((name) => entry(name)) },
+    inspect: async (path) => {
+      if (missing.some((name) => path.includes(`/${name}/`))) throw Object.assign(new Error("missing"), { code: "ENOENT" })
+      return { isFile: () => true }
+    },
+  }
+  // 9-21은 최신 결과(12-21) 기준 3개월 경계라 포함하고 9-20은 뺀다.
+  assert.deepEqual(await listDefectDates(options), ["2026-12-21", "2026-12-20", "2026-09-21"])
+  assert.equal(await getDefectFailListPath("L1", { ...options, date: "2026-12-20" }), `${DEFECT_FAIL_LIST_ROOT}/2026-12-20 : 14:30/fail_list.parquet`)
+  assert.equal(await getDefectFailListPath("L1", { ...options, date: "2026-09-21", step: "depo" }), `${DEFECT_DEPO_FAIL_LIST_ROOT}/2026-09-21 09:00/fail_list.parquet`)
+  assert.deepEqual(roots, [DEFECT_FAIL_LIST_ROOT, DEFECT_FAIL_LIST_ROOT, DEFECT_DEPO_FAIL_LIST_ROOT])
+  for (const date of ["2026-09-20", "2026-12-22", "2026-12-19", "../2026-12-20", "2026-12-20 06:00"]) {
+    await assert.rejects(getDefectFailListPath("L1", { ...options, date }), { code: "DEFECT_SNAPSHOT_DATE" })
+  }
+  // 날짜를 고르지 않으면 기존처럼 오늘 폴더만 쓴다.
+  await assert.rejects(getDefectFailListPath("L1", options), { code: "DEFECT_LIST_UNAVAILABLE" })
 })

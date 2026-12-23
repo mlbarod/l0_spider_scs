@@ -8,6 +8,7 @@ import { compressors } from "hyparquet-compressors"
 import { getLruEntry, setLruEntry } from "./boundedCache.mjs"
 import { getRemoteIp, resolveCurrentUser, sendCurrentUserError } from "./currentUser.mjs"
 import { FEEDBACK_SAVE_ERROR, runClusterPcFeedback } from "./defectClusterPcFeedback.mjs"
+import { splitEqpid } from "../src/features/fdc-trend/utils/defectClusterPc.mjs"
 
 // 몰림성 PC 이상감지: l0_spider의 일일 배치(scripts/defect_cluster_pc.py) 결과를 읽어 필터 목록과 wafer 좌표를 돌려준다.
 // l0_spider의 /appdata/hadoop/code/eads 경로를 이 서비스에서는 /appdata/abnormal_trend/pic/defect로 쓴다.
@@ -48,8 +49,17 @@ function createParquetReader(read, maxEntries = 32) {
 const readList = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors }), 8)
 // 좌표 파일은 좌표 3개 컬럼과 카드 표시·묶음용 5개 컬럼만 읽는다(전체 컬럼을 풀지 않아 빠르다). 없는 컬럼은 빈 값이 된다.
 export const readPoints = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors, columns: ["lot_wf", "coorx", "coory", "tkout_time", "root_lot_id", "lot_id", "unit_id", "stepid"] }))
-// 과거 이력 중복 확인에는 설비 진행시간만 필요하므로 좌표 컬럼을 풀지 않는다.
-const readTimes = createParquetReader(async (path) => parquetReadObjects({ file: await asyncBufferFromFile(path), compressors, columns: ["lot_wf", "tkout_time"] }), 64)
+// 과거 이력의 설비 진행일·중복 판단에는 진행시간만 필요하므로 좌표 컬럼을 풀지 않는다.
+// wafer(lot_wf)마다 가장 늦은 진행시간 1행으로 줄여 기억한다(작아서 많은 파일을 기억할 수 있다).
+export function latestTkoutRows(rows) {
+  const latest = new Map()
+  for (const row of rows) {
+    const lotWf = text(row.lot_wf), time = formatTkout(row.tkout_time)
+    if (!latest.has(lotWf) || time > latest.get(lotWf)) latest.set(lotWf, time)
+  }
+  return [...latest].map(([lotWf, time]) => ({ lot_wf: lotWf, tkout_time: time }))
+}
+const readTimes = createParquetReader(async (path) => latestTkoutRows(await parquetReadObjects({ file: await asyncBufferFromFile(path), compressors, columns: ["lot_wf", "tkout_time"] })), 1024)
 
 // 좌표 파일 행을 lot_wf별로 한 번만 나눠 둔다(wafer마다 파일 전체를 다시 훑지 않는다). 같은 파일 버전이면 reader가 같은 배열을 돌려준다.
 const rowsByLotWf = new WeakMap()
@@ -161,14 +171,19 @@ export function historyCounts(historyRows, wafers) {
 // rows = 이상 wafer마다 [days 위치, eqpid(챔버), PRC_Group("ETCH,CVD"처럼 화면 PRC 묶음 이름)]. eqpid가 빈 wafer는 넣지 않는다.
 // 날짜는 wafer의 설비 진행일(tkoutTime)이다. 진행시간을 읽지 못한 wafer는 결과 폴더 날짜를 쓴다.
 // 진행일이 기간 밖인 wafer도 days 위치 -1로 넣는다(그 챔버를 0건으로라도 화면 목록에 보여주기 위해).
+const dailyDay = (row) => (text(row.tkoutTime) || text(row.snapshot)).slice(0, 10)
+const dailyPrc = (row) => (row.prcGroup || []).join(",") || NO_VALUE
 export function historyDaily(rows, now = new Date()) {
   const days = Array.from({ length: HISTORY_DAYS }, (_, index) => localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - HISTORY_DAYS + index)))
   return {
     days,
-    rows: rows.filter((row) => text(row.eqpid)).map((row) => [
-      days.indexOf((text(row.tkoutTime) || text(row.snapshot)).slice(0, 10)), text(row.eqpid), (row.prcGroup || []).join(",") || NO_VALUE,
-    ]),
+    rows: rows.filter((row) => text(row.eqpid)).map((row) => [days.indexOf(dailyDay(row)), text(row.eqpid), dailyPrc(row)]),
   }
+}
+
+// Daily 격자 칸 1개(day, prc, eqp)에 센 행. eqp가 비면 PRC 줄 칸이다. 칸 키는 화면 격자(dailyHistoryGroups)와 같다.
+export function dailyCellRows(rows, { day, prc, eqp = "" }) {
+  return rows.filter((row) => text(row.eqpid) && dailyDay(row) === day && dailyPrc(row) === prc && (!eqp || splitEqpid(row.eqpid).eqp === eqp))
 }
 
 // 배치 결과의 clusters 컬럼(JSON 문자열)을 화면 표시용으로 검증한다. 컬럼이 없거나(이전 결과) 깨졌으면 빈 배열.
@@ -368,6 +383,21 @@ export function createClusterPcService({ readList: readListFile = readList, read
     return uniqueHistoryRows(history.map((row) => timedByRow.get(row) || row), currentRows)
   }
 
+  // maps 화면에 나온 최신 결과 행(shown, 진행시간 times)을 기준으로 이력을 모은다. maps와 Daily 칸 조회가 같이 쓴다.
+  // history = 화면 챔버 + 필터 범위의 과거 이력, dailyRows = Daily 격자에 세는 행(필터 범위 과거 이력 + 최신 결과 1매 1행).
+  async function dailyScope(config, data, filters, shown, times, historyRows) {
+    const chambers = [...new Map(shown.filter((row) => text(row.eqpid)).map((row) => [`${row.line}\u0000${row.eqpid}`, row])).values()]
+    const shownChamber = (row) => chambers.some((item) => row.line === item.line && sameChamber(row.eqpid, item.eqpid))
+    // Daily 격자는 필터(Line·SDWT·PRC_Group) 범위의 과거 이력 전체를 쓴다(오늘 이상 wafer가 없는 챔버도 보여준다).
+    const inScope = (row) => selectRows([row], filters).length > 0
+    const known = new Map(shown.map((row, index) => [row, times[index] || ""]))
+    const history = await relatedHistory(config, data, (row) => shownChamber(row) || inScope(row), known, historyRows, true)
+    // Daily 격자 칸에는 화면에 나온 최신 결과 wafer도 설비 진행일로 함께 센다(met_seq가 여러 개인 wafer는 line + lot_wf + 진행시간으로 1매).
+    // 이력에서는 최신 결과에 있는 감지를 이미 뺐으므로 두 번 세지 않는다.
+    const latestRows = [...new Map(shown.map((row, index) => [`${row.line}\u0000${row.lotWf}\u0000${times[index] || ""}`, { ...row, tkoutTime: times[index] || "", snapshot: data.snapshot }])).values()]
+    return { history, shownChamber, dailyRows: [...history.filter(inScope), ...latestRows] }
+  }
+
   async function readWafers(rows, roots) {
     const files = await readFiles(rows, roots, readSource)
     return rows.map((row) => {
@@ -422,10 +452,13 @@ export function createClusterPcService({ readList: readListFile = readList, read
       const selected = await relatedHistory(config, data, (row) => row.line === line && sameChamber(row.eqpid, eqpid))
       return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, wafers: await readWafers(selected.slice(0, MAX_WAFERS), config.rawRoots) }
     }
-    if (command !== "maps") throw requestError("Unsupported clustered PC request.", 404)
+    if (command !== "maps" && command !== "daily") throw requestError("Unsupported clustered PC request.", 404)
     const filters = Object.fromEntries(FILTER_KEYS.map((key) => [key, text(url.searchParams.get(key))]))
     if (!filters.line) throw requestError("Select a Line.")
     if (!filters.sdwt) throw requestError("Select an SDWT.")
+    // daily = Daily 격자 과거 칸 1개(설비 진행일 day, PRC 줄 이름 prc, EQP 줄 이름 eqp - PRC 줄 칸이면 빈 값)
+    const cell = { day: text(url.searchParams.get("day")), prc: text(url.searchParams.get("prc")), eqp: text(url.searchParams.get("eqp")) }
+    if (command === "daily" && (!/^\d{4}-\d{2}-\d{2}$/.test(cell.day) || !cell.prc)) throw requestError("Select a grid cell again.")
     const data = await load(config)
     if (!data.configured) throw requestError(RESULT_NOT_FOUND, 404)
     // 화면이 본 결과와 다른 시각의 결과를 섞어 그리지 않는다.
@@ -439,19 +472,19 @@ export function createClusterPcService({ readList: readListFile = readList, read
     // 과거 이력 결과 파일은 좌표 파일을 읽는 동안 함께 읽는다.
     const historyRows = loadHistory(config, data.snapshot)
     historyRows.catch(() => {})
+    if (command === "daily") {
+      // maps와 같은 기준(같은 페이지)으로 격자 행을 다시 모아 그 칸에 센 wafer만 그린다. 매수는 칸 건수와 같다.
+      const times = (await withTkout(shown, config.rawRoots)).map((row) => row.tkoutTime)
+      const { dailyRows } = await dailyScope(config, data, filters, shown, times, historyRows)
+      const cellRows = dailyCellRows(dailyRows, cell)
+        .sort((a, b) => (b.tkoutTime || "").localeCompare(a.tkoutTime || "") || a.lotWf.localeCompare(b.lotWf, undefined, { numeric: true }))
+      return { ok: true, snapshot: data.snapshot, total: cellRows.length, limit: MAX_WAFERS, wafers: await readWafers(cellRows.slice(0, MAX_WAFERS), config.rawRoots) }
+    }
     const wafers = await readWafers(shown, config.rawRoots)
     // history = { eqpid: 과거 7일 이상 wafer 수 }, historyDaily = 필터 아래 일자별 격자용 이력. 화면에 나온 챔버의 이력만 읽고, 이미 읽은 최신 결과 진행시간은 다시 읽지 않는다.
-    const chambers = [...new Map(wafers.filter((wafer) => text(wafer.eqpid)).map((wafer) => [`${wafer.line}\u0000${wafer.eqpid}`, wafer])).values()]
-    const shownChamber = (row) => chambers.some((wafer) => row.line === wafer.line && sameChamber(row.eqpid, wafer.eqpid))
-    // Daily 격자는 필터(Line·SDWT·PRC_Group) 범위의 과거 이력 전체를 쓴다(오늘 이상 wafer가 없는 챔버도 보여준다).
-    const inScope = (row) => selectRows([row], filters).length > 0
-    const known = new Map(shown.map((row, index) => [row, wafers[index].tkoutTime || ""]))
-    const history = await relatedHistory(config, data, (row) => shownChamber(row) || inScope(row), known, historyRows, true)
-    // Daily 격자 칸에는 화면에 나온 최신 결과 wafer도 설비 진행일로 함께 센다(met_seq가 여러 개인 wafer는 line + lot_wf + 진행시간으로 1매).
-    // 이력에서는 최신 결과에 있는 감지를 이미 뺐으므로 두 번 세지 않는다. 챔버 옆 "과거 7일내 이상건수"(history)는 지금처럼 화면 챔버의 과거 이력만 센다.
-    const latestRows = [...new Map(wafers.map((wafer) => [`${wafer.line}\u0000${wafer.lotWf}\u0000${wafer.tkoutTime || ""}`, { ...wafer, snapshot: data.snapshot }])).values()]
-    const shownHistory = history.filter(shownChamber)
-    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(shownHistory, wafers), historyDaily: historyDaily([...history.filter(inScope), ...latestRows], now()) }
+    // 챔버 옆 "과거 7일내 이상건수"(history)는 화면 챔버의 과거 이력만 센다.
+    const { history, shownChamber, dailyRows } = await dailyScope(config, data, filters, shown, wafers.map((wafer) => wafer.tkoutTime), historyRows)
+    return { ok: true, snapshot: data.snapshot, total: selected.length, limit: MAX_WAFERS, page, wafers, history: historyCounts(history.filter(shownChamber), wafers), historyDaily: historyDaily(dailyRows, now()) }
   }
 }
 

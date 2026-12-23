@@ -1,14 +1,26 @@
 import { getApiErrorMessage } from "./errorMessage.js"
 
-function buildParams({ line, pathSdwt, step, prcGroup, mainSeq, metSeq }) {
+// date: "YYYY-MM-DD"(과거 날짜 조회). 비우면 오늘 폴더를 쓴다.
+function buildParams({ line, pathSdwt, step, date, prcGroup, mainSeq, metSeq }) {
   const params = new URLSearchParams({ line, pathSdwt })
   if (step) params.set("step", step)
+  if (date) params.set("date", date)
   if (prcGroup) params.set("prcGroup", prcGroup)
   if (mainSeq === null) params.set("mainAll", "1")
   else if (mainSeq) params.set("mainSeq", mainSeq)
   if (metSeq === null) params.set("metAll", "1")
   else if (metSeq) params.set("metSeq", metSeq)
   return params
+}
+
+// 달력에서 고를 수 있는 과거 이상감지 날짜 목록("YYYY-MM-DD", 최신 날짜부터)
+export async function fetchDefectDates({ step, signal }) {
+  const response = await fetch(`/api/defect-dates${step ? `?${new URLSearchParams({ step })}` : ""}`, {
+    headers: { Accept: "application/json" }, signal,
+  })
+  const payload = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(getApiErrorMessage(payload, "Unable to load the anomaly detection dates."))
+  return payload.dates ?? []
 }
 
 export async function fetchDefectFilters({ signal, ...selection }) {

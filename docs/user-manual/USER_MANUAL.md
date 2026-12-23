@@ -144,6 +144,8 @@ Click the `Defect SPIDER` card on the main screen. The `Select an anomaly detect
 
 The data is based on **today's latest anomaly list**.
 
+To view past results, click the **date button** next to the title and pick a date in the calendar. Only dates with anomaly results (last 3 months) can be selected. Changing `Step Type` returns to today.
+
 1. Select `Step Type`.
    - `Management Step` (default): anomaly results for management steps
    - `Post-DEPO Step`: anomaly results for steps after DEPO
@@ -196,6 +198,7 @@ Check and judge the wafer maps detected as clustered by the daily batch, grouped
 | Wafer card | Equipment process time, device, UCC count and the clustering reason |
 | `Hide clustered PC verdict reason` | Hides or shows the cluster circles and comparison areas on that EQP's wafer maps. |
 | `Anomalies in past 7 days` | Click the count to see that chamber's anomaly wafer maps from the past 7 days, newest first. (Latest results excluded) |
+| `Daily anomalies in past 7 days` | Shows daily anomaly counts by color shade. Click a PRC Group row to expand it by EQP. Click a past cell to open the anomaly wafer maps of that date, or the last column to go to the latest wafer maps. |
 | `Clustered PC` / `Not clustered PC` | Saves the verdict for the wafer. Click the saved button again to cancel the verdict. |
 | `Clustered PC Algorithm Guide` | Explains with figures how Clustered PC Anomaly Detection judges wafers. |
 | `Refresh list` | Reloads the list with the latest results. |

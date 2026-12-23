@@ -3,7 +3,7 @@ import { join } from "node:path"
 import { asyncBufferFromFile, parquetMetadataAsync, parquetReadObjects, parquetSchema } from "hyparquet"
 import { compressors } from "hyparquet-compressors"
 
-import { getDefectFailListPath } from "./defectSpiderConfig.mjs"
+import { getDefectFailListPath, listDefectDates } from "./defectSpiderConfig.mjs"
 import { assertKnownMappingLineSdwt, requireLineMapping } from "./mappingConfig.mjs"
 import { buildDefectFilePairs, buildDefectScatterData, readDefectFileSummary, resolveDefectRawPath, selectDefectFileSummary } from "./defectFiles.mjs"
 import { DEFECT_CHANGE_HISTORY_PATHS, DEFECT_PM_HISTORY_PATH, readDefectPmHistory, selectDefectPmHistory } from "./defectPmHistory.mjs"
@@ -73,6 +73,24 @@ export function scopeDefectRows(rows, { sdwt, pathSdwt }) {
   return rows.filter((row) => text(row.sdwt) === sdwt || text(row.sdwt) === pathSdwt)
 }
 
+// 달력에서 고를 수 있는 과거 이상감지 날짜 목록(최신 날짜부터).
+export async function handleDefectDatesRequest(req, res, url, dependencies = {}) {
+  const send = (status, payload) => {
+    res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+    res.end(JSON.stringify(payload))
+  }
+  if (req.method !== "GET") {
+    res.setHeader("Allow", "GET")
+    send(405, { error: "Method not allowed" })
+    return
+  }
+  try {
+    send(200, { dates: await (dependencies.listDates ?? listDefectDates)({ step: text(url.searchParams.get("step")) }) })
+  } catch {
+    send(503, { error: "Unable to load the anomaly detection dates." })
+  }
+}
+
 export async function handleDefectFiltersRequest(req, res, url, dependencies = {}) {
   const send = (status, payload) => {
     res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
@@ -89,7 +107,7 @@ export async function handleDefectFiltersRequest(req, res, url, dependencies = {
     const line = text(url.searchParams.get("line"))
     const pathSdwt = text(url.searchParams.get("pathSdwt"))
     assertKnownMappingLineSdwt(mapping, { line, pathSdwt })
-    filePath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")) })
+    filePath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")), date: text(url.searchParams.get("date")) })
     const rows = await (dependencies.readRows ?? readDefectFailList)(filePath)
     const scopedRows = scopeDefectRows(rows, {
       pathSdwt, sdwt: mapping.sdwt_mapping[pathSdwt] ?? pathSdwt,
@@ -102,11 +120,12 @@ export async function handleDefectFiltersRequest(req, res, url, dependencies = {
     })
   } catch (error) {
     const invalidScope = error.code === "MAPPING_SCOPE_MISMATCH"
+    const invalidDate = error.code === "DEFECT_SNAPSHOT_DATE"
     const unavailable = error.code === "DEFECT_LIST_UNAVAILABLE"
-    send(invalidScope ? 400 : 503, {
+    send(invalidScope || invalidDate ? 400 : 503, {
       source_path: filePath,
       error: invalidScope ? "Line Name과 SDWT 선택을 확인하세요."
-        : unavailable || error.code === "DEFECT_SCHEMA_INVALID" ? error.message
+        : invalidDate || unavailable || error.code === "DEFECT_SCHEMA_INVALID" ? error.message
         : "이상감지 리스트를 불러올 수 없습니다. 서버 설정과 파일을 확인하세요.",
     })
   }
@@ -127,7 +146,7 @@ export async function handleDefectFileRequest(req, res, url, dependencies = {}) 
     const line = text(url.searchParams.get("line"))
     const pathSdwt = text(url.searchParams.get("pathSdwt"))
     assertKnownMappingLineSdwt(mapping, { line, pathSdwt })
-    const listPath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")) })
+    const listPath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")), date: text(url.searchParams.get("date")) })
     const rows = await (dependencies.readRows ?? readDefectFailList)(listPath)
     const scoped = scopeDefectRows(rows, { pathSdwt, sdwt: mapping.sdwt_mapping[pathSdwt] ?? pathSdwt })
     const selectedRows = selectDefectRows(scoped, readSelection(url))
@@ -156,8 +175,9 @@ export async function handleDefectFileRequest(req, res, url, dependencies = {}) 
     }
     send(200, { source_path: filePath, ...summary, ...(pmHistory ? { pm_history: pmHistory } : {}) })
   } catch (error) {
-    send(error.code === "MAPPING_SCOPE_MISMATCH" ? 400 : 503, {
-      error: error.code === "ENOENT" ? "파일이 없습니다."
+    send(["MAPPING_SCOPE_MISMATCH", "DEFECT_SNAPSHOT_DATE"].includes(error.code) ? 400 : 503, {
+      error: error.code === "DEFECT_SNAPSHOT_DATE" ? error.message
+        : error.code === "ENOENT" ? "파일이 없습니다."
         : ["EACCES", "EPERM"].includes(error.code) ? "파일 읽기 권한이 없습니다."
         : "파일을 읽을 수 없습니다. 파일 상태와 Parquet 형식을 확인하세요.",
     })
@@ -375,7 +395,7 @@ export async function handleDefectMapRequest(req, res, url, dependencies = {}) {
     const line = text(url.searchParams.get("line"))
     const pathSdwt = text(url.searchParams.get("pathSdwt"))
     assertKnownMappingLineSdwt(mapping, { line, pathSdwt })
-    const listPath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")) })
+    const listPath = await (dependencies.resolvePath ?? getDefectFailListPath)(line, { step: text(url.searchParams.get("step")), date: text(url.searchParams.get("date")) })
     const rows = await (dependencies.readRows ?? readDefectFailList)(listPath)
     const scoped = scopeDefectRows(rows, { pathSdwt, sdwt: mapping.sdwt_mapping[pathSdwt] ?? pathSdwt })
     const selection = readSelection(url)
@@ -396,8 +416,9 @@ export async function handleDefectMapRequest(req, res, url, dependencies = {}) {
     send(200, { total: wafers.length, limit: MAX_WAFERS, wafers: shown,
       diagnostics: { checked: checked.length, ...locateResult, noCoords: located.length - shown.length } })
   } catch (error) {
-    send(error.code === "MAPPING_SCOPE_MISMATCH" ? 400 : 503, {
-      error: error.code === "ENOENT" ? "파일이 없습니다."
+    send(["MAPPING_SCOPE_MISMATCH", "DEFECT_SNAPSHOT_DATE"].includes(error.code) ? 400 : 503, {
+      error: error.code === "DEFECT_SNAPSHOT_DATE" ? error.message
+        : error.code === "ENOENT" ? "파일이 없습니다."
         : ["EACCES", "EPERM"].includes(error.code) ? "파일 읽기 권한이 없습니다."
         : "파일을 읽을 수 없습니다. 파일 상태와 Parquet 형식을 확인하세요.",
     })

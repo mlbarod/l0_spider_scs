@@ -35,7 +35,7 @@ import {
 } from "./server/commonCommonalityData.mjs"
 import { handleLatestCommonalityPathRequest } from "./server/latestCommonalityPath.mjs"
 import { handleMappingConfigRequest } from "./server/mappingConfig.mjs"
-import { handleDefectFiltersRequest, handleDefectFileRequest, handleDefectMapRequest } from "./server/defectSpiderData.mjs"
+import { handleDefectDatesRequest, handleDefectFiltersRequest, handleDefectFileRequest, handleDefectMapRequest } from "./server/defectSpiderData.mjs"
 import { handleDefectClusterPcRequest } from "./server/defectClusterPc.mjs"
 import { handleDefectClickHistoryRequest } from "./server/defectClickHistory.mjs"
 import { handleMailingRegistrationRequest } from "./server/mailingRegistration.mjs"
@@ -292,6 +292,11 @@ const server = createServer((req, res) => {
 
   if (url.pathname === "/api/defect-spider/click-history") {
     handleDefectClickHistoryRequest(req, res)
+    return
+  }
+
+  if (url.pathname === "/api/defect-dates") {
+    handleDefectDatesRequest(req, res, url)
     return
   }
 

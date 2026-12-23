@@ -3,7 +3,7 @@ import test from "node:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { buildDefectFilters, handleDefectFiltersRequest, handleDefectFileRequest, handleDefectMapRequest, locateDefectMapWafers, lotWfSamples, mainSeqNumber, readDefectMapWafers, scopeDefectRows, selectDefectMapWafers, selectDefectRows } from "./defectSpiderData.mjs"
+import { buildDefectFilters, handleDefectDatesRequest, handleDefectFiltersRequest, handleDefectFileRequest, handleDefectMapRequest, locateDefectMapWafers, lotWfSamples, mainSeqNumber, readDefectMapWafers, scopeDefectRows, selectDefectMapWafers, selectDefectRows } from "./defectSpiderData.mjs"
 import { buildDefectFilePairs } from "./defectFiles.mjs"
 import { blockDisabledDataRequest } from "./dataConnections.mjs"
 
@@ -449,4 +449,32 @@ test("이상 wafer map API는 선택 조건의 fail 파일과 eqp_ch만 받는�
       missingPaths: [{ path: "/nonexistent-defect-root/L1/defect_map/D1/*10/20_RANDOM_PC/{yyyy-mm-dd}/10_measure_data_xy.parquet", from: "1969-12-31", to: "1970-01-08" }],
     } })
   }
+})
+
+test("날짜는 filters·file·map 조회 모두 목록 폴더 선택에 전달하고, 없는 날짜는 400으로 안내한다", async () => {
+  const dates = []
+  const resolvePath = async (_line, { date }) => { dates.push(date); return listPath }
+  const failed = async () => { throw Object.assign(new Error("Select another date."), { code: "DEFECT_SNAPSHOT_DATE" }) }
+  for (const [name, handler] of [["filters", handleDefectFiltersRequest], ["file", handleDefectFileRequest], ["map", handleDefectMapRequest]]) {
+    const query = new URL(`http://localhost/api/defect-${name}?line=L1&pathSdwt=RAW-A&date=2026-12-20`)
+    await handler({ method: "GET" }, response(), query, { ...dependencies, resolvePath })
+    const res = response()
+    await handler({ method: "GET" }, res, query, { ...dependencies, resolvePath: failed })
+    assert.deepEqual([res.status, res.body.error], [400, "Select another date."])
+  }
+  assert.deepEqual(dates, ["2026-12-20", "2026-12-20", "2026-12-20"])
+})
+
+test("날짜 목록 API는 스탭 구분별 날짜를 돌려주고 GET만 받는다", async () => {
+  const query = new URL("http://localhost/api/defect-dates?step=depo")
+  const ok = response()
+  await handleDefectDatesRequest({ method: "GET" }, ok, query, { listDates: async ({ step }) => (step === "depo" ? ["2026-12-20"] : []) })
+  assert.deepEqual([ok.status, ok.body], [200, { dates: ["2026-12-20"] }])
+  const failed = response()
+  await handleDefectDatesRequest({ method: "GET" }, failed, query, { listDates: async () => { throw new Error("ENOENT /private/example") } })
+  assert.equal(failed.status, 503)
+  assert.doesNotMatch(failed.body.error, /private/)
+  const post = response()
+  await handleDefectDatesRequest({ method: "POST" }, post, query)
+  assert.equal(post.status, 405)
 })

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { useLanguage } from "@/i18n"
 
-import { fetchClusterPcCatalog, fetchClusterPcHistory, fetchClusterPcMaps, saveClusterPcFeedback } from "../api/defectClusterPcApi"
+import { fetchClusterPcCatalog, fetchClusterPcDaily, fetchClusterPcHistory, fetchClusterPcMaps, saveClusterPcFeedback } from "../api/defectClusterPcApi"
 import { saveDefectClickHistory } from "../api/defectSpiderApi"
 import { clusterFilterOptions, clusterLabel, dailyHistoryGroups, dailyLevel, groupByHistory, groupByPrcEqp, waferKey, EMPTY_FILTERS, FILTERS, GRID_COLUMNS, NO_EQPID, NO_VALUE } from "../utils/defectClusterPc.mjs"
 import "./defect-cluster-pc.css"
@@ -45,12 +45,16 @@ export const CLUSTER_PC_TEXT = {
     clickHistoryError: "Defect 클릭이력을 저장하지 못했습니다.",
     sortTitle: "설비호기 정렬 순서", sortPrc: "PRC Group", sortHistory: "7일내 이상건수", historyGroup: "과거 7일내 이상건수 많은 순",
     guide: "몰림PC 알고리즘 설명", guideDescription: "몰림PC 이상감지가 wafer를 판정하는 방법", guidePage: "/cluster-pc-algorithm.html",
-    dailyTitle: "과거 7일 Daily 이상건수", dailyDescription: (start, end, latest) => `${start} ~ ${end} 설비 진행일별 이상 wafer 매수(최신 결과 포함) + 마지막 칸: 최신 결과(${latest}) · 선택한 Line·SDWT·PRC_Group의 최신·과거 7일 결과에 나온 EQP 모두 표시 · 마지막 칸을 누르면 해당 wafer map으로 이동`,
+    dailyTitle: "과거 7일 Daily 이상건수", dailyDescription: (start, end, latest) => `${start} ~ ${end} 설비 진행일별 이상 wafer 매수(최신 결과 포함) + 마지막 칸: 최신 결과(${latest}) · 선택한 Line·SDWT·PRC_Group의 최신·과거 7일 결과에 나온 EQP 모두 표시 · 과거 칸을 누르면 그 날짜 wafer map 팝업 · 마지막 칸을 누르면 해당 wafer map으로 이동`,
     dailyEqp: "EQP별", dailyLess: "적음", dailyMore: "많음", dailyLegend: "색 진하기: PRC별·EQP별 최대 건수 대비",
     dailyPrcExpand: (label) => `${label} EQP 펼치기`, dailyPrcCollapse: (label) => `${label} EQP 접기`, dailyEmpty: "표시할 항목이 없습니다.",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}건`, dailyTotal: (label, count) => `${label} · 7일 합계 ${count.toLocaleString()}건`,
     dailyCurrent: (label, snapshot, count) => `${label} · 최신 결과 ${snapshot} · ${count.toLocaleString()}매 · 눌러서 wafer map으로 이동`,
     dailyNoCurrent: (label, snapshot) => `${label} · 최신 결과 ${snapshot} · 이상 wafer 없음`,
+    dailyPast: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}건 · 눌러서 wafer map 보기`,
+    dailyDialogTitle: (label, day) => `${label} · ${day} 이상 wafer map`,
+    dailyDialogDescription: (prc, eqp, day, count) => `PRC_Group ${prc}${eqp ? ` · EQP ${eqp}` : ""} · 설비 진행일 ${day} · 격자 ${count.toLocaleString()}건 · 진행시간 최근 순`,
+    dailyDialogEmpty: "이 칸의 이상 wafer가 없습니다. 리스트를 새로고침하세요.",
   },
   en: {
     title: "Clustered PC Anomaly Detection", home: "SPIDER Home", refresh: "Refresh list", retry: "Retry",
@@ -77,12 +81,16 @@ export const CLUSTER_PC_TEXT = {
     clickHistoryError: "Unable to save Defect click history.",
     sortTitle: "Equipment sort order", sortPrc: "PRC Group", sortHistory: "Anomalies in 7 days", historyGroup: "Most anomalies in past 7 days first",
     guide: "Clustered PC Algorithm Guide", guideDescription: "How Clustered PC Anomaly Detection judges wafers", guidePage: "/cluster-pc-algorithm.en.html",
-    dailyTitle: "Daily anomalies in past 7 days", dailyDescription: (start, end, latest) => `${start} ~ ${end} anomalous wafers by process date (incl. latest results) + last column: latest results (${latest}) · All EQPs in the latest and past 7 days of results for the selected Line, SDWT and PRC_Group · Click the last column to go to the wafer maps`,
+    dailyTitle: "Daily anomalies in past 7 days", dailyDescription: (start, end, latest) => `${start} ~ ${end} anomalous wafers by process date (incl. latest results) + last column: latest results (${latest}) · All EQPs in the latest and past 7 days of results for the selected Line, SDWT and PRC_Group · Click a past cell to open its wafer maps · Click the last column to go to the wafer maps`,
     dailyEqp: "By EQP", dailyLess: "Less", dailyMore: "More", dailyLegend: "Shade: relative to the highest count among PRCs and EQPs respectively",
     dailyPrcExpand: (label) => `Expand ${label} EQPs`, dailyPrcCollapse: (label) => `Collapse ${label} EQPs`, dailyEmpty: "No items to show.",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}`, dailyTotal: (label, count) => `${label} · ${count.toLocaleString()} in 7 days`,
     dailyCurrent: (label, snapshot, count) => `${label} · Latest results ${snapshot} · ${count.toLocaleString()} wafers · Click to go to the wafer maps`,
     dailyNoCurrent: (label, snapshot) => `${label} · Latest results ${snapshot} · No anomalous wafers`,
+    dailyPast: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()} · Click to view the wafer maps`,
+    dailyDialogTitle: (label, day) => `${label} · ${day} anomaly wafer maps`,
+    dailyDialogDescription: (prc, eqp, day, count) => `PRC_Group ${prc}${eqp ? ` · EQP ${eqp}` : ""} · Process date ${day} · Grid count ${count.toLocaleString()} · Newest process time first`,
+    dailyDialogEmpty: "No anomalous wafers in this cell. Refresh the list.",
   },
   "zh-CN": {
     title: "聚集PC异常检测", home: "返回 SPIDER 首页", refresh: "刷新列表", retry: "重试",
@@ -109,12 +117,16 @@ export const CLUSTER_PC_TEXT = {
     clickHistoryError: "无法保存 Defect 点击记录。",
     sortTitle: "设备号排序方式", sortPrc: "PRC Group", sortHistory: "7天内异常数", historyGroup: "按过去7天内异常数从多到少",
     guide: "聚集PC算法说明", guideDescription: "聚集PC异常检测如何判定晶圆", guidePage: "/cluster-pc-algorithm.zh-CN.html",
-    dailyTitle: "过去7天每日异常数", dailyDescription: (start, end, latest) => `${start} ~ ${end} 按设备进行日的异常晶圆数（含最新结果）+ 最后一列：最新结果（${latest}）· 显示所选 Line、SDWT、PRC_Group 在最新及过去7天结果中出现的全部 EQP · 点击最后一列跳转到对应晶圆 map`,
+    dailyTitle: "过去7天每日异常数", dailyDescription: (start, end, latest) => `${start} ~ ${end} 按设备进行日的异常晶圆数（含最新结果）+ 最后一列：最新结果（${latest}）· 显示所选 Line、SDWT、PRC_Group 在最新及过去7天结果中出现的全部 EQP · 点击过去的格子打开当天的晶圆 map 窗口 · 点击最后一列跳转到对应晶圆 map`,
     dailyEqp: "按EQP", dailyLess: "少", dailyMore: "多", dailyLegend: "颜色深浅：分别相对于 PRC、EQP 的最大数",
     dailyPrcExpand: (label) => `展开 ${label} 的 EQP`, dailyPrcCollapse: (label) => `收起 ${label} 的 EQP`, dailyEmpty: "没有可显示的项目。",
     dailyCell: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}件`, dailyTotal: (label, count) => `${label} · 7天合计 ${count.toLocaleString()}件`,
     dailyCurrent: (label, snapshot, count) => `${label} · 最新结果 ${snapshot} · ${count.toLocaleString()} 片 · 点击跳转到晶圆 map`,
     dailyNoCurrent: (label, snapshot) => `${label} · 最新结果 ${snapshot} · 无异常晶圆`,
+    dailyPast: (label, day, count) => `${label} · ${day} · ${count.toLocaleString()}件 · 点击查看晶圆 map`,
+    dailyDialogTitle: (label, day) => `${label} · ${day} 异常晶圆 map`,
+    dailyDialogDescription: (prc, eqp, day, count) => `PRC_Group ${prc}${eqp ? ` · EQP ${eqp}` : ""} · 设备进行日 ${day} · 格子 ${count.toLocaleString()}件 · 按进行时间从近到远`,
+    dailyDialogEmpty: "此格子没有异常晶圆。请刷新列表。",
   },
 }
 
@@ -237,35 +249,48 @@ export function WaferCard({ wafer, feedback, onFeedback, showReason, t, language
   </figure>
 }
 
-// 챔버의 과거 7일 이상 wafer map 팝업. target = { line, eqpid, chamber } | null
-function HistoryDialog({ snapshot, target, onClose, t, language }) {
+// 과거 이상 wafer map 팝업(챔버의 과거 7일 이력, Daily 격자 과거 칸).
+// target = { title, description, empty(이력이 없을 때 문구), load(signal) -> { total, limit, wafers }, grouped(기본 화면처럼 EQP·챔버별로 묶기) } | null
+function HistoryDialog({ target, onClose, t, language }) {
   const [state, setState] = useState({ data: null, error: "" })
+  const [hiddenReasons, setHiddenReasons] = useState({})
+  useEffect(() => { setHiddenReasons({}) }, [state.data])
   useEffect(() => {
     if (!target) return
     const controller = new AbortController()
     let active = true
     setState({ data: null, error: "" })
-    fetchClusterPcHistory(snapshot, target.line, target.eqpid, controller.signal).then((data) => {
-      if (active) setState({ data, error: "" })
+    target.load(controller.signal).then((data) => {
+      // 묶음 여부를 데이터와 함께 둬 팝업이 닫히는 동안에도 같은 모양을 유지한다.
+      if (active) setState({ data, error: "", grouped: Boolean(target.grouped) })
     }).catch((error) => {
       if (active && error.name !== "AbortError") setState({ data: null, error: error.message })
     })
     return () => { active = false; controller.abort() }
-  }, [snapshot, target])
+  }, [target])
   const wafers = state.data?.wafers || []
+  const grouped = Boolean(state.grouped)
+  const groups = useMemo(() => (state.grouped ? groupByPrcEqp(state.data?.wafers || []) : []), [state])
+  const card = (wafer, index, showReason) => <WaferCard key={`${index}|${wafer.snapshot}|${waferKey(wafer)}`} wafer={wafer} showReason={showReason} showFeedback={false} t={t} language={language} />
   return <Dialog open={Boolean(target)} onOpenChange={(open) => { if (!open) onClose() }}>
-    <DialogContent className="cluster-pc-history-dialog sm:max-w-6xl">
+    {/* EQP·챔버 묶음 팝업은 기본 화면과 비슷한 폭으로 넓혀 5칸 격자의 EQP 이름이 가려지지 않게 한다. */}
+    <DialogContent className={`cluster-pc-history-dialog ${(target?.grouped ?? grouped) ? "sm:max-w-[min(1560px,calc(100vw-2rem))]" : "sm:max-w-6xl"}`}>
       <DialogHeader>
-        <DialogTitle>{target && t.historyTitle(target.chamber)}</DialogTitle>
-        <DialogDescription>{target && t.historyDescription(target.eqpid)}</DialogDescription>
+        <DialogTitle>{target?.title}</DialogTitle>
+        <DialogDescription>{target?.description}</DialogDescription>
       </DialogHeader>
       <div>
         {!state.data && !state.error && <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />{t.historyLoading}</p>}
         {state.error && <p role="alert" className="py-12 text-center text-sm text-destructive">{state.error}</p>}
         {state.data && state.data.total > state.data.limit && <p role="status" className="mb-3 text-sm text-amber-900">{t.limit(state.data.total, state.data.limit)}</p>}
-        {state.data && !wafers.length && <p className="py-12 text-center text-sm text-muted-foreground">{t.noHistory}</p>}
-        {wafers.length > 0 && <div className="cluster-pc-history-grid">
-          {wafers.map((wafer, index) => <WaferCard key={`${index}|${wafer.snapshot}|${waferKey(wafer)}`} wafer={wafer} showReason={false} showFeedback={false} t={t} language={language} />)}
+        {state.data && !wafers.length && <p className="py-12 text-center text-sm text-muted-foreground">{target?.empty}</p>}
+        {grouped && groups.map(([prcGroup, eqps]) => <section key={prcGroup} aria-label={`PRC_Group ${displayValue(prcGroup, t)}`} className="cluster-pc-dialog-group">
+          {groups.length > 1 && <h3>{displayValue(prcGroup, t)}</h3>}
+          <EqpGrid prcGroup={prcGroup} eqps={eqps} card={card} hiddenReasons={hiddenReasons} t={t}
+            onToggleReason={(key) => setHiddenReasons((previous) => ({ ...previous, [key]: !previous[key] }))} />
+        </section>)}
+        {!grouped && wafers.length > 0 && <div className="cluster-pc-history-grid">
+          {wafers.map((wafer, index) => card(wafer, index, false))}
         </div>}
       </div>
     </DialogContent>
@@ -275,9 +300,10 @@ function HistoryDialog({ snapshot, target, onClose, t, language }) {
 // 필터 아래 과거 7일 Daily 이상건수 격자(GitHub commit 격자 방식). 처음에는 PRC_Group별 합계 줄만 2열로 보여주고,
 // PRC_Group 줄마다 펼치면 그 줄 아래에 그 PRC_Group의 EQP별 줄이 나온다(필터를 바꿔 새 결과를 받으면 모두 접는다).
 // 과거 7일 칸 뒤 마지막 칸은 최신 결과(현재 wafer map) 매수이고, 누르면 onSelect(종류, 키)로 그 wafer map 위치로 이동한다(0매면 누를 수 없다).
+// 과거 칸은 1건 이상이면 누를 수 있고, onOpenDay({ day, prc, eqp, count })로 그 칸에 센 wafer map 팝업을 연다.
 const DAILY_LEVELS = [0, 1, 2, 3, 4]
 
-function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
+function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, onOpenDay, t }) {
   const [open, setOpen] = useState(() => new Set())
   useEffect(() => { setOpen(new Set()) }, [daily])
   const toggle = (key) => setOpen((previous) => {
@@ -293,11 +319,14 @@ function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
   const dayHeader = <div className="cluster-pc-daily-row cluster-pc-daily-days" aria-hidden="true">
     <span />{days.map((day) => <span key={day} title={day}>{day.slice(8)}</span>)}<span className="cluster-pc-daily-latest" title={snapshot}>{snapshot.slice(8, 10)}</span>
   </div>
-  // labelNode: 이름 칸 대신 그릴 요소(PRC 줄의 펼치기 버튼)
-  const row = (kind, item, label, labelNode) => <div key={item.key} className="cluster-pc-daily-row">
+  // labelNode: 이름 칸 대신 그릴 요소(PRC 줄의 펼치기 버튼), prc: 줄이 속한 PRC 이름(EQP 줄 칸을 누를 때 쓴다)
+  const row = (kind, item, label, labelNode, prc = item.key) => <div key={item.key} className="cluster-pc-daily-row">
     {labelNode ?? <span className="cluster-pc-daily-label" title={t.dailyTotal(label, item.total)}>{label}</span>}
-    {item.counts.map((count, index) => <i key={days[index]} role="img" data-level={dailyLevel(count, max[kind])}
-      aria-label={t.dailyCell(label, days[index], count)} title={t.dailyCell(label, days[index], count)} />)}
+    {item.counts.map((count, index) => count > 0
+      ? <button type="button" key={days[index]} className="cluster-pc-daily-past" data-level={dailyLevel(count, max[kind])}
+        aria-label={t.dailyPast(label, days[index], count)} title={t.dailyPast(label, days[index], count)}
+        onClick={() => onOpenDay({ day: days[index], prc, eqp: kind === "eqp" ? item.key : "", count })} />
+      : <i key={days[index]} role="img" data-level={0} aria-label={t.dailyCell(label, days[index], count)} title={t.dailyCell(label, days[index], count)} />)}
     {item.current > 0
       ? <button type="button" className="cluster-pc-daily-current" data-level={dailyLevel(item.current, max[kind])} onClick={() => onSelect(kind, item.key)}
         aria-label={t.dailyCurrent(label, snapshot, item.current)} title={t.dailyCurrent(label, snapshot, item.current)} />
@@ -325,12 +354,45 @@ function DailyHistoryDashboard({ wafers, daily, snapshot, onSelect, t }) {
               <ChevronRight aria-hidden="true" className="size-4" /><span>{prc}</span><small>{card.eqps.length} EQP</small>
             </button>)}
           {expanded && <div id={id} role="group" aria-label={`${prc} ${t.dailyEqp}`} className="cluster-pc-daily-eqps">
-            {card.eqps.map((item) => row("eqp", item, item.key))}
+            {card.eqps.map((item) => row("eqp", item, item.key, undefined, card.key))}
           </div>}
         </div>
       })}
     </div>
   </section>
+}
+
+// PRC_Group 1개의 EQP·챔버(·unit) 묶음 wafer map 격자. 기본 화면과 Daily 격자 과거 칸 팝업이 같이 쓴다.
+// 같은 챔버에서 2매 이상이면 챔버 배경을 경고색으로 둔다. card(wafer, index, showReason) = wafer 카드, chamberBadge(chamber) = 챔버 이름 옆 추가 표시.
+function EqpGrid({ prcGroup, eqps, card, hiddenReasons, onToggleReason, chamberBadge, t }) {
+  // 5칸 격자: EQP 묶음은 챔버 칸 수 합만큼, 챔버 묶음은 wafer 수만큼(각각 최대 5칸) 차지한다.
+  return <div className="cluster-pc-eqp-grid" style={{ gridTemplateColumns: `repeat(${GRID_COLUMNS}, minmax(0, 1fr))` }}>
+    {eqps.map((eqp) => <div key={eqp.id ?? eqp.eqp} role="group" aria-label={`EQP ${eqp.eqp}`} data-daily-target={`eqp|${eqp.eqp}`} className="cluster-pc-eqp" style={{ gridColumn: `span ${eqp.span}` }}>
+      <div className="cluster-pc-eqp-title">
+        <div className="cluster-pc-eqp-name"><strong title={eqp.eqp}>{displayValue(eqp.eqp, t)}</strong>
+          <button type="button" className="cluster-pc-reason-toggle" aria-pressed={Boolean(hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`])} onClick={() => onToggleReason(`${prcGroup}|${eqp.id ?? eqp.eqp}`)}>{t.reason}</button></div>
+        <span>{t.eqpSummary(eqp.chambers.length, eqp.count)}</span>
+      </div>
+      <div className="cluster-pc-chamber-grid" style={{ gridTemplateColumns: `repeat(${eqp.span}, minmax(0, 1fr))` }}>
+        {eqp.chambers.map((chamber) => <div key={chamber.eqpid} role="group" aria-label={`EQPID ${chamber.eqpid}`} className={`cluster-pc-chamber${chamber.wafers.length >= 2 ? " cluster-pc-chamber-warning" : ""}`} style={{ gridColumn: `span ${chamber.span}` }}>
+          <div className="cluster-pc-chamber-title" title={chamber.eqpid}>
+            <div className="cluster-pc-chamber-name"><strong>{displayValue(chamber.chamber, t)}</strong>
+              {/* 챔버 이름 옆 추가 표시(기본 화면: 과거 7일내 이상건수). 팝업은 비운다. */}
+              {chamberBadge?.(chamber)}
+            </div>
+            <span>{t.wafers(chamber.wafers.length)}</span>
+          </div>
+          {/* unit_id가 있는 wafer가 있으면 챔버 안을 unit_id 값별로 묶는다. unit_id가 없는 wafer는 맨 뒤 묶음. */}
+          {chamber.units.length
+            ? chamber.units.map((unit) => <div key={unit.unit} role="group" aria-label={unit.unit ? `Unit ${unit.unit}` : t.noUnit} className="cluster-pc-unit">
+              <div className="cluster-pc-unit-title"><strong>{unit.unit ? `Unit: ${unit.unit}` : t.noUnit}</strong><span>{t.wafers(unit.wafers.length)}</span></div>
+              <div className="cluster-pc-eqp-wafers" style={{ gridTemplateColumns: `repeat(${chamber.span}, minmax(0, 1fr))` }}>{unit.wafers.map((wafer, index) => card(wafer, index, !hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`]))}</div>
+            </div>)
+            : <div className="cluster-pc-eqp-wafers" style={{ gridTemplateColumns: `repeat(${chamber.span}, minmax(0, 1fr))` }}>{chamber.wafers.map((wafer, index) => card(wafer, index, !hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`]))}</div>}
+        </div>)}
+      </div>
+    </div>)}
+  </div>
 }
 
 export function DefectClusterPcPage() {
@@ -388,8 +450,19 @@ export function DefectClusterPcPage() {
   const [hiddenReasons, setHiddenReasons] = useState({})
   useEffect(() => { setHiddenReasons({}) }, [maps.data])
   const toggleReason = (key) => setHiddenReasons((previous) => ({ ...previous, [key]: !previous[key] }))
-  // 과거 7일 이상 이력 팝업 대상 챔버
+  // 과거 이상 wafer map 팝업 대상(챔버의 과거 7일 이력 또는 Daily 격자 과거 칸)
   const [historyTarget, setHistoryTarget] = useState(null)
+  const openChamberHistory = (line, eqpid, chamber) => {
+    const snapshot = catalog?.snapshot
+    setHistoryTarget({ title: t.historyTitle(chamber), description: t.historyDescription(eqpid), empty: t.noHistory,
+      load: (signal) => fetchClusterPcHistory(snapshot, line, eqpid, signal) })
+  }
+  const openDailyCell = ({ day, prc, eqp, count }) => {
+    const { snapshot, page: viewPage } = maps.data, viewFilters = filters
+    const prcLabel = displayValue(prc, t)
+    setHistoryTarget({ title: t.dailyDialogTitle(eqp || prcLabel, day), description: t.dailyDialogDescription(prcLabel, eqp, day, count), empty: t.dailyDialogEmpty,
+      grouped: true, load: (signal) => fetchClusterPcDaily(snapshot, viewFilters, viewPage, { day, prc, eqp }, signal) })
+  }
   // 몰림PC 알고리즘 설명 팝업
   const [guideOpen, setGuideOpen] = useState(false)
   // Daily 격자 마지막 칸(최신 결과)을 누르면 그 PRC/EQP/챔버의 wafer map 위치로 스크롤한다.
@@ -488,7 +561,7 @@ export function DefectClusterPcPage() {
         {Array.from({ length: pageCount }, (_, index) => index + 1).map((value) => <Button key={value} type="button" size="sm" className="size-8 p-0"
           variant={page === value ? "default" : "outline"} aria-label={t.page(value)} aria-current={page === value ? "page" : undefined} onClick={() => selectPage(value)}>{value}</Button>)}
       </nav>}
-      {maps.data?.historyDaily && waferCount > 0 && <DailyHistoryDashboard wafers={maps.data.wafers} daily={maps.data.historyDaily} snapshot={maps.data.snapshot} onSelect={selectDaily} t={t} />}
+      {maps.data?.historyDaily && waferCount > 0 && <DailyHistoryDashboard wafers={maps.data.wafers} daily={maps.data.historyDaily} snapshot={maps.data.snapshot} onSelect={selectDaily} onOpenDay={openDailyCell} t={t} />}
       {(!filters.line || !filters.sdwt) && <p className="py-20 text-center text-sm text-muted-foreground">{t.prompt}</p>}
       {maps.loading && <p role="status" className="flex items-center justify-center gap-2 py-20 text-sm text-muted-foreground"><LoaderCircle className="size-4 animate-spin" />{t.mapsLoading}</p>}
       {maps.error && <div role="alert" className="py-12 text-center text-sm"><p className="text-destructive">{maps.error}</p><Button className="mt-4" variant="outline" onClick={() => { setMaps({ data: null, loading: true, error: "" }); setFilters({ ...filters }) }}>{t.retry}</Button></div>}
@@ -496,37 +569,15 @@ export function DefectClusterPcPage() {
       {prcGroups.map(([prcGroup, eqps]) => <section key={prcGroup} aria-label={sortMode === "history" ? prcGroup : `PRC_Group ${prcGroup}`} data-daily-target={sortMode === "history" ? undefined : `prc|${prcGroup}`} className="defect-scatter-card cluster-pc-group">
         <div className="defect-scatter-header"><div><h2>{displayValue(prcGroup, t)}</h2><p>{t.legend}</p></div>
           <span>{t.groupSummary(new Set(eqps.map((eqp) => eqp.eqp)).size, eqps.reduce((sum, eqp) => sum + eqp.chambers.length, 0), eqps.reduce((sum, eqp) => sum + eqp.count, 0))}</span></div>
-        {/* 5칸 격자: EQP 묶음은 챔버 칸 수 합만큼, 챔버 묶음은 wafer 수만큼(각각 최대 5칸) 차지한다. */}
-        <div className="cluster-pc-eqp-grid" style={{ gridTemplateColumns: `repeat(${GRID_COLUMNS}, minmax(0, 1fr))` }}>
-          {eqps.map((eqp) => <div key={eqp.id ?? eqp.eqp} role="group" aria-label={`EQP ${eqp.eqp}`} data-daily-target={`eqp|${eqp.eqp}`} className="cluster-pc-eqp" style={{ gridColumn: `span ${eqp.span}` }}>
-            <div className="cluster-pc-eqp-title">
-              <div className="cluster-pc-eqp-name"><strong title={eqp.eqp}>{displayValue(eqp.eqp, t)}</strong>
-                <button type="button" className="cluster-pc-reason-toggle" aria-pressed={Boolean(hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`])} onClick={() => toggleReason(`${prcGroup}|${eqp.id ?? eqp.eqp}`)}>{t.reason}</button></div>
-              <span>{t.eqpSummary(eqp.chambers.length, eqp.count)}</span>
-            </div>
-            <div className="cluster-pc-chamber-grid" style={{ gridTemplateColumns: `repeat(${eqp.span}, minmax(0, 1fr))` }}>
-              {eqp.chambers.map((chamber) => <div key={chamber.eqpid} role="group" aria-label={`EQPID ${chamber.eqpid}`} className={`cluster-pc-chamber${chamber.wafers.length >= 2 ? " cluster-pc-chamber-warning" : ""}`} style={{ gridColumn: `span ${chamber.span}` }}>
-                <div className="cluster-pc-chamber-title" title={chamber.eqpid}>
-                  <div className="cluster-pc-chamber-name"><strong>{displayValue(chamber.chamber, t)}</strong>
-                    {/* 과거 7일 이상 wafer 수. 1건 이상이면 눌러서 그 wafer map을 팝업으로 본다. */}
-                    {typeof maps.data.history?.[chamber.eqpid] === "number" && <span className="cluster-pc-history">{t.history}
-                      {maps.data.history[chamber.eqpid] > 0
-                        ? <button type="button" aria-label={t.historyOpen(displayValue(chamber.chamber, t), maps.data.history[chamber.eqpid])} onClick={() => setHistoryTarget({ line: chamber.wafers[0].line, eqpid: chamber.eqpid, chamber: displayValue(chamber.chamber, t) })}>{t.historyCount(maps.data.history[chamber.eqpid])}</button>
-                        : <b>{t.historyCount(0)}</b>}</span>}
-                  </div>
-                  <span>{t.wafers(chamber.wafers.length)}</span>
-                </div>
-                {/* unit_id가 있는 wafer가 있으면 챔버 안을 unit_id 값별로 묶는다. unit_id가 없는 wafer는 맨 뒤 묶음. */}
-                {chamber.units.length
-                  ? chamber.units.map((unit) => <div key={unit.unit} role="group" aria-label={unit.unit ? `Unit ${unit.unit}` : t.noUnit} className="cluster-pc-unit">
-                    <div className="cluster-pc-unit-title"><strong>{unit.unit ? `Unit: ${unit.unit}` : t.noUnit}</strong><span>{t.wafers(unit.wafers.length)}</span></div>
-                    <div className="cluster-pc-eqp-wafers" style={{ gridTemplateColumns: `repeat(${chamber.span}, minmax(0, 1fr))` }}>{unit.wafers.map((wafer, index) => card(wafer, index, !hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`]))}</div>
-                  </div>)
-                  : <div className="cluster-pc-eqp-wafers" style={{ gridTemplateColumns: `repeat(${chamber.span}, minmax(0, 1fr))` }}>{chamber.wafers.map((wafer, index) => card(wafer, index, !hiddenReasons[`${prcGroup}|${eqp.id ?? eqp.eqp}`]))}</div>}
-              </div>)}
-            </div>
-          </div>)}
-        </div>
+        <EqpGrid prcGroup={prcGroup} eqps={eqps} card={card} hiddenReasons={hiddenReasons} onToggleReason={toggleReason} t={t}
+          chamberBadge={(chamber) => {
+            // 과거 7일 이상 wafer 수. 1건 이상이면 눌러서 그 wafer map을 팝업으로 본다.
+            const count = maps.data.history?.[chamber.eqpid], label = displayValue(chamber.chamber, t)
+            return typeof count === "number" && <span className="cluster-pc-history">{t.history}
+              {count > 0
+                ? <button type="button" aria-label={t.historyOpen(label, count)} onClick={() => openChamberHistory(chamber.wafers[0].line, chamber.eqpid, label)}>{t.historyCount(count)}</button>
+                : <b>{t.historyCount(0)}</b>}</span>
+          }} />
       </section>)}
     </main>
     <Dialog open={guideOpen} onOpenChange={setGuideOpen}>
@@ -540,7 +591,7 @@ export function DefectClusterPcPage() {
           onLoad={(event) => event.currentTarget.contentWindow?.addEventListener("keydown", (key) => { if (key.key === "Escape") setGuideOpen(false) })} />
       </DialogContent>
     </Dialog>
-    <HistoryDialog snapshot={catalog?.snapshot} target={historyTarget} onClose={() => setHistoryTarget(null)} t={t} language={language} />
+    <HistoryDialog target={historyTarget} onClose={() => setHistoryTarget(null)} t={t} language={language} />
     <button type="button" className="defect-back-to-top" aria-label={t.top} title={t.top} onClick={() => container.current?.scrollTo({ top: 0, behavior: "smooth" })}><ArrowUp aria-hidden="true" className="size-4" /></button>
   </div>
 }

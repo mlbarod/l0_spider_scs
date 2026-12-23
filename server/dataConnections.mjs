@@ -141,7 +141,7 @@ export function blockDisabledDataRequest(
   const isAllowedDefectRead = (
     isDefaultEnabled(environment, "SCS_DEFECT_DATA_ENABLED")
     && isExactPath
-    && ["/api/defect-filters", "/api/defect-file", "/api/defect-map", "/api/defect-spider/cluster-pc/catalog", "/api/defect-spider/cluster-pc/maps", "/api/defect-spider/cluster-pc/history"].includes(normalizedPathname)
+    && ["/api/defect-dates", "/api/defect-filters", "/api/defect-file", "/api/defect-map", "/api/defect-spider/cluster-pc/catalog", "/api/defect-spider/cluster-pc/maps", "/api/defect-spider/cluster-pc/history", "/api/defect-spider/cluster-pc/daily"].includes(normalizedPathname)
     && req.method === "GET"
   )
   const isAllowedMappingRead = (

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import test from "node:test"
-import { createClusterPcService, createDefectClusterPcHandler, DEFECT_CLUSTER_PC_CONFIG, MAX_WAFERS, clusterRows, sourcePath, metSeqNumber, NO_VALUE, packPoints, formatTkout, waferInfo, historySnapshots, historyCounts, historyDaily, uniqueHistoryRows, parseClusters, splitValues } from "./defectClusterPc.mjs"
+import { createClusterPcService, createDefectClusterPcHandler, latestTkoutRows, DEFECT_CLUSTER_PC_CONFIG, MAX_WAFERS, clusterRows, sourcePath, metSeqNumber, NO_VALUE, packPoints, formatTkout, waferInfo, historySnapshots, historyCounts, historyDaily, uniqueHistoryRows, parseClusters, splitValues } from "./defectClusterPc.mjs"
 import { clusterFilterOptions, clusterLabel, dailyHistoryGroups, dailyLevel, eqpSpan, groupByEqp, groupByHistory, groupByPrcEqp, groupByUnit, splitEqpid } from "../src/features/fdc-trend/utils/defectClusterPc.mjs"
 
 const url = (path) => new URL(`/api/defect-spider/cluster-pc/${path}`, "http://localhost")
@@ -398,6 +398,78 @@ test("maps는 챔버별 과거 이력 건수를, history는 그 챔버의 과거
     assert.deepEqual(history.wafers.map((wafer) => [wafer.snapshot, wafer.lotWf, wafer.slot, wafer.xy]), [["2026-11-19 09:00", "H3_03", "03", []], ["2026-11-18 09:00", "H1_01", "01", [1, 1]]])
     await assert.rejects(service({ method: "GET" }, url(`history?${new URLSearchParams({ snapshot: "2026-11-19 09:00", line: "L", eqpid: "EQ_1" })}`), config), { status: 410 })
     await assert.rejects(service({ method: "GET" }, url(`history?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L" })}`), config), { status: 400 })
+
+    // Daily 격자 과거 칸: 그 칸에 센 wafer만 돌려주고, 건수는 격자 칸 숫자와 같다.
+    const cells = dailyHistoryGroups(maps.wafers, maps.historyDaily)
+    const daily = (cell, snapshot = "2026-11-20 09:00") => service({ method: "GET" }, url(`daily?${new URLSearchParams({ snapshot, line: "L", sdwt: "S", ...cell })}`), config)
+    for (const [index, day] of maps.historyDaily.days.entries()) {
+      for (const card of cells) {
+        assert.equal((await daily({ day, prc: card.key })).total, card.counts[index])
+        for (const eqp of card.eqps) assert.equal((await daily({ day, prc: card.key, eqp: eqp.key })).total, eqp.counts[index])
+      }
+    }
+    // 11-19 칸 = 최신 결과 W1_05(진행일 11-19, met_seq 2개여도 1매) + 진행시간 없는 이력 H3_03(결과 폴더 날짜). 진행시간 최근 순.
+    const day19 = await daily({ day: "2026-11-19", prc: "CVD", eqp: "EQ" })
+    assert.deepEqual(day19.wafers.map((wafer) => [wafer.snapshot, wafer.lotWf]), [["2026-11-20 09:00", "W1_05"], ["2026-11-19 09:00", "H3_03"]])
+    assert.deepEqual((await daily({ day: "2026-11-17", prc: "CVD" })).wafers.map((wafer) => [wafer.lotWf, wafer.xy]), [["H1_01", [1, 1]]])
+    assert.equal((await daily({ day: "2026-11-18", prc: "CVD", eqp: "OTHER" })).total, 0)
+    await assert.rejects(daily({ day: "2026-11-19", prc: "CVD" }, "2026-11-19 09:00"), { status: 410 })
+    await assert.rejects(daily({ day: "../11-19", prc: "CVD" }), { status: 400 })
+    await assert.rejects(daily({ day: "2026-11-19" }), { status: 400 })
+  } finally { await rm(base, { recursive: true, force: true }) }
+})
+
+test("과거 이력은 진행시간 함수(readTimeSource)로만 읽고, 좌표는 화면에 그릴 wafer만 읽는다", async () => {
+  const base = await mkdtemp(join(tmpdir(), "cluster-pc-times-"))
+  try {
+    const listRoot = join(base, "list"), eads = join(base, "eads")
+    for (const name of ["2026-11-18 09:00", "2026-11-20 09:00"]) {
+      await mkdir(join(listRoot, name), { recursive: true })
+      await writeFile(join(listRoot, name, "fail_list_bias_pc.parquet"), "")
+    }
+    await mkdir(eads)
+    for (const file of ["latest.parquet", "old1.parquet", "old2.parquet"]) await writeFile(join(eads, file), "")
+    const row = (lotWf, file) => ({ line: "L", device: "D", sdwt: "S", prc_group: "CVD", main_seq: "M", met_seq: "1", eqpid: "EQ_1", lot_wf: lotWf, path: join(eads, file) })
+    const lists = { "2026-11-18 09:00": [row("H1_01", "old1.parquet"), row("H2_02", "old2.parquet")], "2026-11-20 09:00": [row("W1_05", "latest.parquet")] }
+    const reads = { source: [], times: [] }
+    const points = [{ lot_wf: "W1_05", coorx: 1, coory: 1, tkout_time: "2026-11-19 22:00:00" }, { lot_wf: "H1_01", tkout_time: "2026-11-17 23:00:00" }, { lot_wf: "H2_02", tkout_time: "2026-11-18 01:00:00" }]
+    const service = createClusterPcService({
+      readList: async (path) => lists[Object.keys(lists).find((name) => path.includes(name))],
+      readSource: async (path) => { reads.source.push(path.split("/").pop()); return points },
+      readTimeSource: async (path) => { reads.times.push(path.split("/").pop()); return latestTkoutRows(points) },
+      now: () => new Date(2026, 10, 20, 12, 0),
+    })
+    const config = { listRoot, rawRoots: [eads] }
+    const maps = await service({ method: "GET" }, url(`maps?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", sdwt: "S" })}`), config)
+    assert.deepEqual(reads.source, ["latest.parquet"])
+    assert.deepEqual(reads.times.sort(), ["old1.parquet", "old2.parquet"])
+    assert.deepEqual(maps.historyDaily.rows, [[4, "EQ_1", "CVD"], [5, "EQ_1", "CVD"], [6, "EQ_1", "CVD"]])
+    reads.source = []
+    const daily = await service({ method: "GET" }, url(`daily?${new URLSearchParams({ snapshot: "2026-11-20 09:00", line: "L", sdwt: "S", day: "2026-11-17", prc: "CVD" })}`), config)
+    assert.deepEqual(daily.wafers.map((wafer) => wafer.lotWf), ["H1_01"])
+    assert.deepEqual(reads.source, ["old1.parquet"])
+  } finally { await rm(base, { recursive: true, force: true }) }
+})
+
+test("진행시간 전용 행은 wafer마다 가장 늦은 진행시간 1행이고 waferInfo 결과는 원본 행과 같다", () => {
+  const rows = [
+    { lot_wf: "A_01", tkout_time: "2026-11-17 01:00:00" }, { lot_wf: "A_01", tkout_time: new Date("2026-11-17T05:30:00Z") },
+    { lot_wf: "B_02", tkout_time: null }, { lot_wf: "C_03", tkout_time: "2026-11-18T07:08" },
+  ]
+  assert.deepEqual(latestTkoutRows(rows), [{ lot_wf: "A_01", tkout_time: "2026-11-17 05:30:00" }, { lot_wf: "B_02", tkout_time: "" }, { lot_wf: "C_03", tkout_time: "2026-11-18 07:08:00" }])
+  for (const lotWf of ["A_01", "B_02", "C_03", "없음"]) assert.equal(waferInfo(latestTkoutRows(rows), lotWf).tkoutTime, waferInfo(rows, lotWf).tkoutTime)
+})
+
+test("daily는 maps와 같은 페이지의 최신 결과를 센다", async () => {
+  const { base, config, eads } = await fixture()
+  try {
+    const service = createClusterPcService({
+      readList: async () => Array.from({ length: MAX_WAFERS + 1 }, (_, index) => ({ line: "L", device: "D", sdwt: "S1", prc_group: "CVD", main_seq: "M", met_seq: "1", eqpid: index < MAX_WAFERS ? "EQA_1" : "EQB_1", lot_wf: `W${index}`, path: join(eads, "a.parquet") })),
+      readSource: async () => Array.from({ length: MAX_WAFERS + 1 }, (_, index) => ({ lot_wf: `W${index}`, coorx: 1, coory: 1, tkout_time: "2026-11-17 01:00:00" })),
+      now: () => new Date(2026, 10, 18, 12, 0),
+    })
+    const count = async (page) => (await service({ method: "GET" }, url(`daily?${new URLSearchParams({ snapshot: "2026-11-18 09:00", line: "L", sdwt: "S1", page, day: "2026-11-17", prc: "CVD" })}`), config)).total
+    assert.deepEqual([await count("1"), await count("2")], [MAX_WAFERS, 1])
   } finally { await rm(base, { recursive: true, force: true }) }
 })
 

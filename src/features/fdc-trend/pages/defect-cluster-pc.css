@@ -521,6 +521,10 @@
   cursor: pointer;
 }
 
+/* Daily 격자 과거 칸 팝업: 기본 화면과 같은 EQP·챔버 격자. PRC가 여러 개면 PRC 이름을 위에 둔다. */
+.cluster-pc-dialog-group + .cluster-pc-dialog-group { margin-top: 16px; }
+.cluster-pc-dialog-group > h3 { margin-bottom: 8px; font-size: 14px; font-weight: 700; }
+
 .cluster-pc-history-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -767,6 +771,24 @@
   border-radius: 3px;
   box-shadow: 0 0 0 1.5px var(--defect-accent);
   cursor: pointer;
+}
+
+/* 과거 칸(1건 이상): 누르면 그 칸의 wafer map 팝업을 연다. */
+.cluster-pc-daily-past {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  outline: 1px solid rgb(27 31 36 / 6%);
+  outline-offset: -1px;
+  cursor: pointer;
+}
+
+.cluster-pc-daily-past:hover,
+.cluster-pc-daily-past:focus-visible {
+  outline: 2px solid var(--defect-focus);
+  outline-offset: 1px;
 }
 
 /* 최신 결과 0매 칸은 이동할 wafer map이 없어 누를 수 없다. */
